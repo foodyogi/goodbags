@@ -21,11 +21,13 @@ import { getTokenCharityShare, readOnChainSplit } from "./charity-fees";
 import { registerSeoRoutes } from "./seo";
 import { registerTestLaunchRoute } from "./test-launch";
 import { registerTxCheckRoute } from "./launch-tx-check";
+import { registerLaunchExclusionGuard } from "./launch-exclusion";
 import { seedPublicCharities } from "./charity-fallback";
 import { registerRetiredCharityEmailRoutes } from "./retired-routes";
 import { registerCharityOnboardingRoutes } from "./charity-onboarding";
 import { isCharityOnboarded } from "@shared/charities";
 import { normalizeXHandle } from "@shared/x-handle";
+import { EXCLUDED_ORGANIZATION_MESSAGE, isExcludedOrganization, withoutExcludedOrganizations } from "@shared/excluded-organizations";
 import { toPublicBuyback, toPublicCharity, toPublicToken } from "@shared/public";
 import { z } from "zod";
 import { randomUUID, randomBytes, timingSafeEqual } from "crypto";
@@ -426,7 +428,7 @@ export async function registerRoutes(
   app.get("/api/charities", async (req, res) => {
     try {
       const charities = await storage.getVerifiedCharities();
-      res.json(charities.map(toPublicCharity));
+      res.json(withoutExcludedOrganizations(charities).map(toPublicCharity));
     } catch (error) {
       // Fail safe: serve the seeded list so the directory and launch form keep working
       console.error("Get charities error, serving the seeded list:", error instanceof Error ? error.message : error);
@@ -508,6 +510,11 @@ export async function registerRoutes(
           success: false,
           error: "No nonprofit found with this EIN",
         });
+      }
+
+      // Political advocacy organizations are not listed
+      if (isExcludedOrganization({ name: nonprofit.name, ein: nonprofit.ein ?? cleanEin })) {
+        return res.status(400).json({ success: false, error: EXCLUDED_ORGANIZATION_MESSAGE });
       }
 
       // Return verified nonprofit data
@@ -882,10 +889,18 @@ export async function registerRoutes(
           .map(async (c) => ({ id: c.id, name: c.name, mergedInto: (await storage.getMergedIntoId(c.id)) ?? null, updatedAt: c.updatedAt }))
       );
 
+      // Excluded political advocacy organizations, with any launched tokens that reference them
+      const excluded = await Promise.all(
+        charities
+          .filter((c) => c.status === CHARITY_STATUS.EXCLUDED)
+          .map(async (c) => ({ id: c.id, name: c.name, tokens: await storage.getTokensForCharity(c.id) }))
+      );
+
       res.json({
         pending,
         awaitingApproval,
         merged,
+        excluded,
       });
     } catch (error) {
       console.error("Get pending charities error:", error);
@@ -1329,7 +1344,8 @@ export async function registerRoutes(
       
       // Return all nonprofits with info about which have Solana addresses
       // Users can see all matches but can only select those with wallets
-      const nonprofitsWithSolanaInfo = results.nonprofits.map(np => ({
+      // Political advocacy organizations are not listed (shared/excluded-organizations.ts)
+      const nonprofitsWithSolanaInfo = withoutExcludedOrganizations(results.nonprofits).map(np => ({
         id: np.id,
         name: np.name,
         ein: np.ein,
@@ -1368,7 +1384,8 @@ export async function registerRoutes(
     try {
       const nonprofit = await changeApi.getNonprofitById(req.params.id);
 
-      if (!nonprofit) {
+      // Political advocacy organizations are not listed
+      if (!nonprofit || isExcludedOrganization(nonprofit)) {
         return res.status(404).json({ error: "Nonprofit not found" });
       }
 
@@ -1456,6 +1473,12 @@ export async function registerRoutes(
 
   // Step 1: Create token metadata on Bags.fm
   // Rate limited: 10 requests per minute (token launches are expensive operations)
+  // No coin can be launched for a political advocacy organization (runs before the launch routes)
+  registerLaunchExclusionGuard(app, {
+    getLocalCharity: (id) => storage.getCharityById(id),
+    getChangeNonprofit: (id) => changeApi.getNonprofitById(id),
+  });
+
   app.post("/api/tokens/prepare", rateLimitMiddleware(10), async (req, res) => {
     try {
       const validated = tokenLaunchRequestSchema.parse(req.body);
@@ -2516,6 +2539,7 @@ export async function registerRoutes(
 
     try {
       // Verified charity X handles - maintained list
+      // (political advocacy organizations are not listed: shared/excluded-organizations.ts)
       const verifiedHandles: Record<string, string> = {
         // Major international charities
         'feeding-america': 'FeedingAmerica',
@@ -2539,11 +2563,6 @@ export async function registerRoutes(
         'best-friends-animal-society': 'bestfriends',
         'world-wildlife-fund': 'World_Wildlife',
         
-        // Human rights
-        'aclu': 'ACLU',
-        'amnesty-international': 'amaborigenestyusa',
-        'human-rights-watch': 'hrw',
-        
         // Health
         'st-jude': 'StJude',
         'american-cancer-society': 'AmericanCancer',
@@ -2552,7 +2571,6 @@ export async function registerRoutes(
         'make-a-wish': 'MakeAWish',
         'american-heart': 'American_Heart',
         'march-of-dimes': 'MarchofDimes',
-        'planned-parenthood': 'PPact',
         'carter-center': 'CarterCenter',
         'trevor-project': 'trevorproject',
         'movember': 'Movember',
@@ -2563,7 +2581,6 @@ export async function registerRoutes(
         'team-rubicon': 'TeamRubicon',
         
         // Environment
-        '350-org': '350',
         'rainforest-alliance': 'RnfrstAlliance',
         'nature-conservancy': 'nature_org',
         'one-tree-planted': 'onetreeplanted',
@@ -2625,8 +2642,6 @@ export async function registerRoutes(
         'goodwill': 'GoodwillIntl',
         'united-way': 'UnitedWay',
         'comic-relief': 'comicrelief',
-        'splc': 'splcenter',
-        'naacp': 'NAACP',
         'innocence-project': 'innocence',
         
         // Other verified
@@ -2639,6 +2654,7 @@ export async function registerRoutes(
       const invalid: string[] = [];
 
       for (const [charityId, entry] of Object.entries(verifiedHandles)) {
+        if (isExcludedOrganization({ id: charityId, twitterHandle: entry })) continue;
         // Only real X usernames are saved; invalid entries in the list are skipped and reported
         const handle = normalizeXHandle(entry);
         if (!handle.ok) {

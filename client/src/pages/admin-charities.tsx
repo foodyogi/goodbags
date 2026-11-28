@@ -55,6 +55,7 @@ interface PendingCharitiesResponse {
   pending: Charity[];
   awaitingApproval: Charity[];
   merged?: { id: string; name: string; mergedInto: string | null; updatedAt: string }[];
+  excluded?: { id: string; name: string; tokens: { id: string; mintAddress: string }[] }[];
 }
 
 interface AnomalyToken {
@@ -447,6 +448,22 @@ export default function AdminCharities() {
                     {data.merged.map((m) => (
                       <li key={m.id}>
                         {m.name} <code>{m.id}</code> merged into <code>{m.mergedInto ?? "unknown"}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {!!data?.excluded?.length && (
+                <details className="mt-2 text-sm" data-testid="list-excluded">
+                  <summary className="cursor-pointer text-muted-foreground">Excluded ({data.excluded.length})</summary>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Political advocacy organizations are not listed. These records are hidden, not deleted; their tokens are unchanged.
+                  </p>
+                  <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                    {data.excluded.map((e) => (
+                      <li key={e.id}>
+                        {e.name} <code>{e.id}</code>
+                        {e.tokens.length > 0 && <> ({e.tokens.length} token(s): {e.tokens.map((t) => t.mintAddress).join(", ")})</>}
                       </li>
                     ))}
                   </ul>

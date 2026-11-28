@@ -5,6 +5,7 @@ import { z } from "zod";
 import { relations } from "drizzle-orm";
 import { FYI_CHARITY_WALLET, isValidSolanaPublicKey } from "./solana";
 import { normalizeXHandle } from "./x-handle";
+import { EXCLUDED_ORGANIZATION_MESSAGE, isExcludedOrganization } from "./excluded-organizations";
 
 // Export auth models (sessions and users tables)
 export * from "./models/auth";
@@ -18,6 +19,7 @@ export const CHARITY_STATUS = {
   APPROVED: "verified",         // Admin approved, ready to use
   DENIED: "denied",             // Rejected
   MERGED: "merged",             // Application merged into an existing directory charity (hidden)
+  EXCLUDED: "excluded",         // Political advocacy organization, not listed (hidden, never deleted)
 } as const;
 
 // Impact categories for charity selection
@@ -557,18 +559,6 @@ export const VETTED_CHARITIES = [
     countryCode: "US",
     countryName: "United States",
   },
-  {
-    id: "350-org",
-    name: "350.org",
-    wallet: null,
-    twitterHandle: "350",
-    payoutMethod: "twitter" as const,
-    category: "environment",
-    description: "International movement building a fossil-free future and climate justice",
-    website: "https://350.org",
-    countryCode: "US",
-    countryName: "United States",
-  },
 
   // === EDUCATION ===
   {
@@ -857,42 +847,6 @@ export const VETTED_CHARITIES = [
   },
 
   // === HUMAN RIGHTS ===
-  {
-    id: "amnesty-international",
-    name: "Amnesty International USA",
-    wallet: null,
-    twitterHandle: "amnestyusa",
-    payoutMethod: "twitter" as const,
-    category: "community",
-    description: "Fighting injustice and promoting human rights worldwide since 1961",
-    website: "https://www.amnestyusa.org",
-    countryCode: "US",
-    countryName: "United States",
-  },
-  {
-    id: "human-rights-watch",
-    name: "Human Rights Watch",
-    wallet: null,
-    twitterHandle: "hrw",
-    payoutMethod: "twitter" as const,
-    category: "community",
-    description: "Investigating and reporting on abuses in all corners of the world",
-    website: "https://www.hrw.org",
-    countryCode: "US",
-    countryName: "United States",
-  },
-  {
-    id: "aclu",
-    name: "ACLU",
-    wallet: null,
-    twitterHandle: "ACLU",
-    payoutMethod: "twitter" as const,
-    category: "community",
-    description: "Defending and preserving individual rights and liberties in the United States",
-    website: "https://www.aclu.org",
-    countryCode: "US",
-    countryName: "United States",
-  },
 
   // === MENTAL HEALTH ===
   {
@@ -2492,18 +2446,6 @@ export const VETTED_CHARITIES = [
     countryName: "United Kingdom",
   },
   {
-    id: "greenpeace",
-    name: "Greenpeace",
-    wallet: null,
-    twitterHandle: "Greenpeace",
-    payoutMethod: "twitter" as const,
-    category: "environment",
-    description: "Global campaigning network taking action to protect the environment",
-    website: "https://www.greenpeace.org",
-    countryCode: "NL",
-    countryName: "Netherlands",
-  },
-  {
     id: "earth-day-network",
     name: "Earth Day Network",
     wallet: null,
@@ -3296,18 +3238,6 @@ export const VETTED_CHARITIES = [
     countryName: "United States",
   },
   {
-    id: "climate-action-network",
-    name: "Climate Action Network",
-    wallet: null,
-    twitterHandle: "CAN_int",
-    payoutMethod: "twitter" as const,
-    category: "environment",
-    description: "Global network of 1,900+ NGOs working to promote climate action",
-    website: "https://climatenetwork.org",
-    countryCode: "DE",
-    countryName: "Germany",
-  },
-  {
     id: "environmental-working-group",
     name: "Environmental Working Group",
     wallet: null,
@@ -3867,6 +3797,7 @@ export const VETTED_CHARITIES = [
   },
 ] as const;
 
+// Political advocacy organizations are not listed (shared/excluded-organizations.ts)
 // Default charity (first in the list)
 export const DEFAULT_CHARITY = VETTED_CHARITIES[0];
 
@@ -3883,6 +3814,10 @@ export const charityApplicationSchema = z.object({
   payoutMethod: z.enum(["wallet", "twitter"]).default("wallet"),
   registrationNumber: z.string().optional(),
 }).superRefine((data, ctx) => {
+  // Political advocacy organizations are not listed
+  if (isExcludedOrganization({ name: data.name, registrationNumber: data.registrationNumber, twitterHandle: data.twitterHandle })) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["name"], message: EXCLUDED_ORGANIZATION_MESSAGE });
+  }
   // Must have either wallet address or X handle based on payout method
   if (data.payoutMethod === "wallet" && !data.walletAddress) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["walletAddress"], message: "Please provide a valid Solana wallet address" });

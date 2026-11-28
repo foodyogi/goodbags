@@ -528,3 +528,25 @@ test("old links to a merged record resolve to the kept record; nothing else expo
   rows.set("pend", charity({ id: "pend" }));
   assert.equal((await call("GET", "/api/charities/pend")).status, 404);
 });
+
+// ---- Political advocacy organizations are not listed ----
+
+test("excluded organizations are absent from the public API and can't be approved", async () => {
+  rows.set("aclu", charity({ id: "aclu", name: "ACLU", status: CHARITY_STATUS.EXCLUDED, twitterHandle: "ACLU", payoutMethod: "twitter" }));
+  rows.set("pp", charity({ id: "pp", name: "Planned Parenthood", status: CHARITY_STATUS.APPROVED }));
+  rows.set("app", charity({
+    id: "app", name: "Human Rights Watch", status: CHARITY_STATUS.WALLET_VERIFIED, email: "a@hrw.org",
+    emailVerifiedAt: new Date(), walletAddress: WALLET, walletVerifiedAt: new Date(),
+  }));
+  assert.equal((await call("GET", "/api/charities/aclu")).status, 404);
+  assert.equal((await call("GET", "/api/charities/pp")).status, 404); // matched by name even before startup hides it
+  const res = await approve({}, "app");
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /does not list political advocacy organizations/);
+  assert.equal(rows.get("app")!.status, CHARITY_STATUS.WALLET_VERIFIED);
+  signedInAs = "ACLU";
+  assert.equal((await confirmX("aclu")).status, 404);
+  assert.equal(rows.get("aclu")!.xHandleVerified, false);
+  // Excluded records are never offered as merge targets
+  assert.ok(!findDuplicateCharities(charity({ id: "z", name: "ACLU" }), [...rows.values()]).some((d) => d.id === "aclu"));
+});

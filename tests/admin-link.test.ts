@@ -14,7 +14,7 @@ import { serveStatic } from "../server/static";
 const ROOT = path.resolve(import.meta.dirname, "..");
 
 // Render the real footer: bundle it (aliases, image and video imports stubbed), then render to HTML
-test("the footer renders a discreet admin link to /admin/charities", async () => {
+async function renderFooter(): Promise<string> {
   const outDir = path.join(ROOT, "node_modules/.cache/admin-link-test");
   mkdirSync(outDir, { recursive: true });
   const outfile = path.join(outDir, "footer.mjs");
@@ -34,8 +34,11 @@ test("the footer renders a discreet admin link to /admin/charities", async () =>
   const React = await import("react");
   const { renderToString } = await import("react-dom/server");
   const { Router } = await import("wouter");
-  const html = renderToString(React.createElement(Router, { ssrPath: "/" }, React.createElement(Footer)));
+  return renderToString(React.createElement(Router, { ssrPath: "/" }, React.createElement(Footer)));
+}
 
+test("the footer renders a discreet admin link to /admin/charities", async () => {
+  const html = await renderFooter();
   const links = [...html.matchAll(/<a [^>]*data-testid="link-admin"[^>]*>(.*?)<\/a>/g)];
   assert.equal(links.length, 1, "exactly one admin link");
   const [tag, inner] = [links[0][0], links[0][1]];
@@ -44,6 +47,15 @@ test("the footer renders a discreet admin link to /admin/charities", async () =>
   assert.match(tag, /title="Admin"/);
   assert.match(inner, /lucide-lock/);
   assert.ok(!/>[^<]*\w[^<]*</.test(inner.replace(/<svg.*<\/svg>/s, "")), "icon only, no visible text");
+});
+
+test("the footer shows the version from package.json next to the copyright line", async () => {
+  const { version } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const html = await renderFooter();
+  const label = html.match(/<span[^>]*data-testid="text-app-version"[^>]*>(.*?)<\/span>/);
+  assert.ok(label, "version label missing");
+  assert.equal(label[1].replace(/<!-- -->/g, ""), `v${version}`);
+  assert.ok(html.indexOf("All rights reserved.") < html.indexOf('data-testid="text-app-version"'));
 });
 
 test("no other client page links to the admin area", () => {

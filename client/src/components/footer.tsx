@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { Heart, ExternalLink, Building2, Shield, TrendingUp, Info, Utensils, Sparkles, Mail, HelpCircle, FileText, Lock } from "lucide-react";
 import { SiSolana, SiX } from "react-icons/si";
 import { ThemedLogo } from "@/components/themed-logo";
+import { APP_VERSION } from "@shared/version";
 
 export function Footer() {
   return (
@@ -175,6 +176,7 @@ export function Footer() {
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span>&copy; {new Date().getFullYear()} Master 22 Solutions. All rights reserved.</span>
+              <span className="text-muted-foreground/60" data-testid="text-app-version">v{APP_VERSION}</span>
             </div>
             <div className="flex items-center gap-4 flex-wrap justify-center">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">

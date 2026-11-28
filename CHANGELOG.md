@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.17
+
+- Policy: GoodBags does not list organizations whose main activity is political campaigning or lobbying. One shared list (`shared/excluded-organizations.ts`) covers ACLU, Amnesty International USA, Human Rights Watch, Greenpeace, 350.org, Climate Action Network, NAACP, Southern Poverty Law Center and Planned Parenthood, matched by seed id, EIN, normalized name and X handle.
+- They are removed from the seed directory and the admin X-handle sync list. At startup, any matching database record is hidden with the new status `excluded` (never deleted) and gets a `CHARITY_EXCLUDED` audit entry; launched tokens that reference one are logged and left unchanged. The seed never inserts or updates an excluded record, so a restart can't revive one.
+- Excluded organizations don't appear in the public directory, the public charity API, or the launch form search, including Change API results and Change detail lookups. They can't be registered or approved: the EIN check and the application show "GoodBags does not list political advocacy organizations". Admins see them in a collapsed "Excluded" list, with any tokens that reference them.
+- The launch API (`/api/tokens/prepare`, `/api/tokens/config`, `/api/tokens/launch`) rejects a launch for an excluded organization with a 400 "GoodBags does not list political advocacy organizations…", whether it's chosen as a local record, a Change API id, or matches by EIN or name. Nothing else in the launch flow, fees or Test Mode changes.
+- The footer shows the app version (for example "v1.0.17") next to the copyright line, read from package.json at build time.
+
 ## 1.0.16
 
 - Admin: duplicates that were approved before 1.0.14 can now be merged. Each charity in the Approved tab has a "Merge into…" action. It shows the matching records (directory record first, selected by default) and, before you confirm, what the target keeps (id, name, X handle and confirmation, wallet, payout method, onboarded state), what will be copied, and which launched tokens will be re-pointed. Backed by the admin-only `POST /api/admin/charities/:id/merge`.

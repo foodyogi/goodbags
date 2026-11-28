@@ -33,3 +33,15 @@ test("no other surface carries a different app version", () => {
   }
   assert.deepEqual(stale, [], `version labels not bumped to ${version}`);
 });
+
+// The footer label is read from package.json at build time, so it can never fall behind a bump
+test("the footer version label comes from package.json", async () => {
+  const version = JSON.parse(read("package.json")).version;
+  const footer = read("client/src/components/footer.tsx");
+  assert.match(footer, /import \{ APP_VERSION \} from "@shared\/version";/);
+  assert.match(footer, /data-testid="text-app-version">v\{APP_VERSION\}</);
+  assert.ok(!/\d+\.\d+\.\d+/.test(footer), "no hard-coded version in the footer");
+  assert.match(read("shared/version.ts"), /import \{ version \} from "\.\.\/package\.json";/);
+  const { APP_VERSION } = await import("../shared/version");
+  assert.equal(APP_VERSION, version);
+});

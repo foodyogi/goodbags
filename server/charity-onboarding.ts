@@ -4,6 +4,7 @@ import { isValidSolanaPublicKey } from "@shared/solana";
 import { normalizeXHandle, sameXHandle } from "@shared/x-handle";
 import { isCharityOnboarded } from "@shared/charities";
 import { toPublicCharity } from "@shared/public";
+import { EXCLUDED_ORGANIZATION_MESSAGE, isExcludedOrganization } from "@shared/excluded-organizations";
 
 /**
  * Charity onboarding routes:
@@ -233,15 +234,25 @@ export function seedUpdateFor(
   existing: Pick<Charity, "emailVerifiedAt" | "xHandleVerified" | "status">,
   seed: { twitterHandle: string | null; payoutMethod: string; countryCode: string; countryName: string },
 ): Partial<Charity> {
-  // A merged record is left exactly as it is, so a restart never revives it
-  if (existing.status === CHARITY_STATUS.MERGED) return {};
+  // A merged or excluded record is left exactly as it is, so a restart never revives it
+  if (existing.status === CHARITY_STATUS.MERGED || existing.status === CHARITY_STATUS.EXCLUDED) return {};
   const country = { countryCode: seed.countryCode, countryName: seed.countryName };
   if (existing.emailVerifiedAt || existing.xHandleVerified) return country;
   return { twitterHandle: seed.twitterHandle, payoutMethod: seed.payoutMethod, ...country };
 }
 
 // The same checks the approve route has always made, plus a valid X handle for X payout
+/**
+ * Records that match the political advocacy exclusion list (shared/excluded-organizations.ts) and
+ * are not hidden yet. Startup sets these to CHARITY_STATUS.EXCLUDED; nothing is deleted and no
+ * token is changed.
+ */
+export function charitiesToExclude(charities: Charity[]): Charity[] {
+  return charities.filter((c) => c.status !== CHARITY_STATUS.EXCLUDED && isExcludedOrganization(c));
+}
+
 function approvalBlocker(charity: Charity): string | null {
+  if (charity.status === CHARITY_STATUS.EXCLUDED || isExcludedOrganization(charity)) return EXCLUDED_ORGANIZATION_MESSAGE;
   if (!charity.emailVerifiedAt) return "Charity must complete email verification before approval";
   const payoutMethod = charity.payoutMethod || "wallet";
   if (payoutMethod === "wallet" && !charity.walletVerifiedAt) return "Charity must complete wallet verification before approval";
@@ -269,7 +280,7 @@ export function registerCharityOnboardingRoutes(app: Express, deps: CharityOnboa
         return res.status(401).json({ success: false, error: "Sign in with X to confirm your charity's X account." });
       }
       const charity = await deps.getCharityById(req.params.id);
-      if (!charity || charity.status === CHARITY_STATUS.DENIED) {
+      if (!charity || charity.status === CHARITY_STATUS.DENIED || charity.status === CHARITY_STATUS.EXCLUDED) {
         return res.status(404).json({ success: false, error: "Charity not found" });
       }
       if (charity.status === CHARITY_STATUS.MERGED) {
@@ -515,7 +526,7 @@ export function registerCharityOnboardingRoutes(app: Express, deps: CharityOnboa
         const mergedInto = await deps.getMergedIntoId(charity.id);
         charity = mergedInto ? await deps.getCharityById(mergedInto) : undefined;
       }
-      if (!charity || charity.status !== CHARITY_STATUS.APPROVED) {
+      if (!charity || charity.status !== CHARITY_STATUS.APPROVED || isExcludedOrganization(charity)) {
         return res.status(404).json({ error: "Charity not found" });
       }
       res.json(toPublicCharity(charity));

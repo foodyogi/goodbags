@@ -20,7 +20,8 @@ import {
 import { db } from "./db";
 import { eq, desc, sql, and, inArray } from "drizzle-orm";
 import { isValidSolanaPublicKey, isValidTxSignature, verifiedDonationTotals } from "@shared/solana";
-import { applyMerge, seedUpdateFor, type MergePlan, type MergedToken } from "./charity-onboarding";
+import { applyMerge, charitiesToExclude, seedUpdateFor, type MergePlan, type MergedToken } from "./charity-onboarding";
+import { isExcludedOrganization } from "@shared/excluded-organizations";
 
 export interface IStorage {
   // Charity methods
@@ -310,6 +311,24 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
+  // Hide records on the exclusion list (never delete them); tokens that reference them are reported, not changed
+  async excludePoliticalAdvocacyOrganizations(): Promise<void> {
+    for (const charity of charitiesToExclude(await this.getCharities())) {
+      const tokens = await this.getTokensForCharity(charity.id);
+      await this.updateCharityStatus(charity.id, CHARITY_STATUS.EXCLUDED);
+      await this.createAuditLog({
+        action: "CHARITY_EXCLUDED",
+        entityType: "charity",
+        entityId: charity.id,
+        details: JSON.stringify({ name: charity.name, previousStatus: charity.status, reason: "political advocacy organization", tokens }),
+      });
+      console.warn(
+        `[Charity policy] Excluded ${charity.name} (${charity.id}); ` +
+        (tokens.length ? `${tokens.length} launched token(s) reference it and were not changed: ${tokens.map((t) => t.mintAddress).join(", ")}` : "no launched tokens reference it")
+      );
+    }
+  }
+
   async getTokensForCharity(charityId: string): Promise<MergedToken[]> {
     return db
       .select({ id: launchedTokens.id, mintAddress: launchedTokens.mintAddress })
@@ -355,6 +374,8 @@ export class DatabaseStorage implements IStorage {
     // Seed all vetted charities - insert new or update existing
     for (let i = 0; i < VETTED_CHARITIES.length; i++) {
       const charity = VETTED_CHARITIES[i];
+      // Political advocacy organizations are never seeded
+      if (isExcludedOrganization(charity)) continue;
       const existing = await this.getCharityById(charity.id);
       if (!existing) {
         await db.insert(charities).values({
@@ -384,6 +405,8 @@ export class DatabaseStorage implements IStorage {
       }
     }
     
+    await this.excludePoliticalAdvocacyOrganizations();
+
     // Clean up duplicate Food Yoga International entries (keep the canonical one)
     const foodYogaCharities = await db
       .select()
