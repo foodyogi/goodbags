@@ -160,6 +160,52 @@ export const launchedTokens = pgTable("launched_tokens", {
   anomalyNotes: text("anomaly_notes"),
 });
 
+// Launch requests: a creator asks a charity that hasn't onboarded for permission BEFORE a coin is
+// launched for it (server/launch-requests.ts). Nothing on-chain happens until the charity approves.
+export const LAUNCH_REQUEST_STATUS = {
+  PENDING: "pending",
+  APPROVED: "approved",
+  DECLINED: "declined",
+  EXPIRED: "expired",
+  LAUNCHED: "launched",
+} as const;
+
+export const launchRequests = pgTable("launch_requests", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  creatorWallet: text("creator_wallet").notNull(),
+  creatorXHandle: text("creator_x_handle"),
+  creatorEmail: text("creator_email"),
+  creatorKeyHash: text("creator_key_hash").notNull(), // sha256 of the key only the creator holds
+  creatorLinkKeyHash: text("creator_link_key_hash"), // sha256 of the key in the creator's emailed launch link
+  charitySource: text("charity_source").notNull(), // local or change
+  charityId: text("charity_id").notNull(),
+  charityName: text("charity_name").notNull(),
+  charityEmail: text("charity_email"), // looked up server-side, never from the client
+  charityRecordId: text("charity_record_id"), // local charity record onboarded on approval
+  // Coin details, exactly as the charity approves them
+  name: text("name").notNull(),
+  symbol: text("symbol").notNull(),
+  description: text("description"),
+  imageUrl: text("image_url"),
+  initialBuyAmount: text("initial_buy_amount").notNull().default("0"),
+  donateCreatorPercent: integer("donate_creator_percent").notNull().default(0),
+  status: text("status").notNull().default("pending"),
+  confirmedRecipientType: text("confirmed_recipient_type"), // wallet or twitter
+  confirmedRecipient: text("confirmed_recipient"), // Solana wallet or X handle, set on approval
+  decisionNote: text("decision_note"),
+  approvalTokenHash: text("approval_token_hash").notNull().unique(), // sha256 of the emailed token
+  charityEmailSent: boolean("charity_email_sent").notNull().default(false),
+  launchedMint: text("launched_mint"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at").notNull(),
+  decidedAt: timestamp("decided_at"),
+  launchedAt: timestamp("launched_at"),
+});
+
+export type LaunchRequest = typeof launchRequests.$inferSelect;
+export type InsertLaunchRequest = typeof launchRequests.$inferInsert;
+
 // Donation tracking table - blockchain verified
 export const donations = pgTable("donations", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

@@ -8,6 +8,13 @@
       "when": 1769964077100,
       "tag": "0000_silent_doctor_strange",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795905501042,
+      "tag": "0001_launch_requests",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AchievementBadges, calculateAchievements } from "@/components/achievement-badges";
 import { useTokenFigures } from "@/components/charity-share-earned";
 import { TokenCard } from "@/components/token-card";
+import { LaunchRequestsList } from "@/components/launch-requests-list";
 import { 
   User, 
   Wallet, 
@@ -239,6 +240,7 @@ export default function MyImpactPage() {
       
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
+          <LaunchRequestsList walletAddress={walletAddress} />
           <div>
             <h2 className="text-xl font-bold mb-4 flex items-center gap-2" data-testid="title-my-tokens">
               <Rocket className="h-5 w-5 text-primary" />

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.18
+
+- Creators can choose any bona fide nonprofit in the launch form's search again: local directory records and Change API results (which never appeared before, because the form read the wrong field of the search response). Charities that haven't onboarded are marked "Not onboarded yet"; excluded organizations are never shown.
+- Permission before launch: choosing a charity that hasn't onboarded turns the final button into "Request permission from this charity". The creator fills in the whole coin (name, symbol, image, description, initial buy, donation tier) and an optional email, and `POST /api/launch-requests` saves a launch request. Nothing happens on-chain and no SOL is spent. Requests are rate limited per IP and per wallet, a duplicate pending request for the same charity, symbol and creator is refused, and excluded organizations can't be requested.
+- The charity is emailed (new Resend template) who is asking, the coin details and its share of trading fees in exactly the wording the launch form shows (one shared source, `shared/launch-split-copy.ts`), with a secure link to `/charity-portal/request`. The email address comes only from GoodBags' directory record or the Change API, never from the creator; only hashes of the link token and the creator's key are stored. With no email on file, or no RESEND_API_KEY, the request is saved and the creator is told plainly, with the "invite it to register" link.
+- On that page the charity approves or declines (optional note). Approving confirms how it receives its share: a Solana wallet (must be a real public key), or its X account, signed in with the existing X sign-in; an X handle already on file must match the signed-in account. Approval onboards the charity (its directory record, or a new one for a Change API nonprofit), so later creators can choose it without asking. The creator is emailed, and My Impact shows each request's status with "Approved, ready to launch" and a one-click "Launch now". Requests expire after 14 days.
+- Server enforcement: a launch that names a request must come from its creator wallet and key while it is approved, unexpired and unused. The server replaces the charity, coin details and tier with the request's, so the fee recipient is the one the charity confirmed, never anything the client sends. The request is marked launched before the coin is saved, so it can't be reused, and the coin starts approved ("Official"). Launches without a request are unchanged, and the launch routes still refuse charities that haven't onboarded. The exclusion check still runs first.
+- New table `launch_requests` (migration `migrations/0001_launch_requests.sql`).
+- FAQ, help and launch form copy describe approval before launch.
+- No change to fee percentages, the fee split, who receives fees, Test Mode, or launches for onboarded charities.
+
 ## 1.0.17
 
 - Policy: GoodBags does not list organizations whose main activity is political campaigning or lobbying. One shared list (`shared/excluded-organizations.ts`) covers ACLU, Amnesty International USA, Human Rights Watch, Greenpeace, 350.org, Climate Action Network, NAACP, Southern Poverty Law Center and Planned Parenthood, matched by seed id, EIN, normalized name and X handle.

@@ -99,7 +99,7 @@ const faqCategories = [
     questions: [
       {
         question: "How do charities onboard?",
-        answer: "Self-serve registration is for US nonprofits. The charity enters its EIN, which we check against Every.org, verifies its email, signs with its Solana wallet or connects its X account, and then our team reviews the application. The charity directory also lists nonprofits from public records. They have not joined GoodBags or endorsed it, and a coin can't be launched for them until they complete onboarding."
+        answer: "Self-serve registration is for US nonprofits. The charity enters its EIN, which we check against Every.org, verifies its email, signs with its Solana wallet or connects its X account, and then our team reviews the application. The charity directory also lists nonprofits from public records. They have not joined GoodBags or endorsed it. A creator can still choose one: GoodBags emails the charity a permission request with the coin's details and fee split, and the coin can only be launched after the charity approves it."
       },
       {
         question: "Can I launch a token for any charity?",
@@ -115,7 +115,7 @@ const faqCategories = [
       },
       {
         question: "Can charities approve or deny tokens launched in their name?",
-        answer: "Yes. When a coin is launched for a charity, the charity can review it and endorse or deny it through our Charity Approval Portal. Charities verify their identity by signing in with their official X account. Approval doesn't stop a coin from trading, but only endorsed coins show the endorsement badge."
+        answer: "Yes, and for a charity that hasn't onboarded on GoodBags yet, it decides before the coin exists. The creator fills in the coin and sends a permission request; GoodBags emails the charity the coin's name, symbol, image, description, initial buy and the fee split. The charity approves or declines on a secure page. To approve, it confirms how it receives its share: a Solana wallet, or its X account, which it signs in with. Only then can the creator launch, and the coin is marked Official from the start. Coins launched for charities that have already onboarded can still be endorsed or denied after launch through our Charity Approval Portal, where charities sign in with their official X account."
       },
       {
         question: "How does the Charity Approval Portal work?",
@@ -123,7 +123,7 @@ const faqCategories = [
       },
       {
         question: "What if a charity doesn't respond to an approval request?",
-        answer: "Tokens remain in 'pending' status until the charity responds. The token is still tradeable, but won't display an endorsement badge. Token creators can reach out to charities via X using the pre-written message template we provide on the token detail page."
+        answer: "A permission request for a charity that hasn't onboarded expires after 14 days, and no coin is launched. If GoodBags has no email address for the charity, the request is saved but can't be sent, and we show a link to invite the charity to register. For a coin launched for an onboarded charity, the coin stays 'pending' until the charity responds: it still trades, but without an endorsement badge. Creators can reach out to charities via X using the pre-written message template on the token detail page."
       }
     ]
   },
@@ -177,7 +177,7 @@ const faqCategories = [
       },
       {
         question: "How does charity approval work?",
-        answer: "Charities must verify their identity via X OAuth to approve coins. Only charity representatives with matching X handles can endorse or deny a coin, so no one can falsely claim a charity's endorsement. Coins without approval can still trade, but show no endorsement badge."
+        answer: "A charity that hasn't onboarded approves a coin before it is launched, using a secure link GoodBags emails to the charity's address; approving with an X account requires signing in with that exact account. The launch API refuses a coin for a charity that hasn't onboarded unless it comes from that approved request, by the same creator wallet, within 14 days, and only once. Coins launched for onboarded charities can be endorsed or denied afterwards by charity representatives signed in with the matching X handle, so no one can falsely claim a charity's endorsement."
       }
     ]
   },

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import type { PublicCharity as Charity } from "@shared/public";
 import { NEW_LAUNCH_MIN_CHARITY_PERCENT } from "@shared/feeSplit";
 import { isCharityOnboarded } from "@shared/charities";
+import { isExcludedOrganization } from "@shared/excluded-organizations";
 import { Link } from "wouter";
 
 interface CharityOption {
@@ -26,6 +27,9 @@ interface CharityOption {
   countryName?: string | null;
   source: "local" | "change";
   email?: string | null;
+  // Not onboarded: a creator can choose it, and asks the charity's permission before launching
+  onboarded?: boolean;
+  ein?: string | null;
 }
 
 interface ChangeApiResult {
@@ -39,7 +43,7 @@ interface ChangeApiResult {
   logoUrl?: string | null;
   solanaAddress?: string | null;
   twitterHandle?: string | null;
-  hasWallet: boolean;
+  hasSolanaWallet: boolean;
 }
 
 interface CharitySearchProps {
@@ -68,11 +72,12 @@ export function CharitySearch({ onSelect, selectedId }: CharitySearchProps) {
     queryKey: ["/api/charities"],
   });
 
-  const { data: changeResults, isLoading: changeLoading, isFetching: changeFetching, error: changeError } = useQuery<{ results: ChangeApiResult[] }>({
+  // The search route returns { nonprofits }, already without excluded organizations
+  const { data: changeResults, isLoading: changeLoading, isFetching: changeFetching, error: changeError } = useQuery<{ nonprofits: ChangeApiResult[] }>({
     queryKey: ["/api/charities/change/search", debouncedQuery],
     queryFn: async () => {
       if (!debouncedQuery || debouncedQuery.length < 2) {
-        return { results: [] };
+        return { nonprofits: [] };
       }
       const res = await fetch(`/api/charities/change/search?q=${encodeURIComponent(debouncedQuery)}`);
       if (!res.ok) {
@@ -123,12 +128,13 @@ export function CharitySearch({ onSelect, selectedId }: CharitySearchProps) {
           countryName: c.countryName,
           source: "local",
           email: null,
+          onboarded: isCharityOnboarded(c),
         });
       }
     }
 
-    if (changeResults?.results) {
-      for (const c of changeResults.results) {
+    if (changeResults?.nonprofits) {
+      for (const c of changeResults.nonprofits) {
         const changeId = `change-${c.id}`;
         if (seenIds.has(changeId)) continue;
         
@@ -145,11 +151,14 @@ export function CharitySearch({ onSelect, selectedId }: CharitySearchProps) {
           countryName: "United States",
           source: "change",
           email: c.email,
+          ein: c.ein,
+          onboarded: isCharityOnboarded(c),
         });
       }
     }
 
-    return results;
+    // Political advocacy organizations are never listed (the server filters them too)
+    return results.filter((c) => !isExcludedOrganization({ name: c.name, ein: c.ein, twitterHandle: c.twitterHandle }));
   }, [localCharities, changeResults, searchQuery]);
 
   const filteredCharities = useMemo(() => {
@@ -161,18 +170,20 @@ export function CharitySearch({ onSelect, selectedId }: CharitySearchProps) {
     });
   }, [allCharities, showOnlyWithX, showOnlyWithWallet]);
 
-  // Only onboarded charities (confirmed X handle or Solana wallet) can be chosen, so only they are shown
-  const selectable = useMemo(() => filteredCharities.filter(isCharityOnboarded), [filteredCharities]);
+  // Onboarded charities first; the rest are marked "Not onboarded yet" and need the charity's permission
+  const selectable = useMemo(
+    () => [...filteredCharities].sort((a, b) => Number(!!b.onboarded) - Number(!!a.onboarded)),
+    [filteredCharities]
+  );
 
   const handleSelect = (charity: CharityOption) => {
-    if (!isCharityOnboarded(charity)) return;
     onSelect(charity);
   };
 
   const isLoading = localLoading;
   const isSearching = changeFetching && debouncedQuery.length >= 2;
 
-  const changeCount = changeResults?.results?.filter(isCharityOnboarded).length || 0;
+  const changeCount = changeResults?.nonprofits?.length || 0;
 
   return (
     <div className="space-y-3">
@@ -180,7 +191,7 @@ export function CharitySearch({ onSelect, selectedId }: CharitySearchProps) {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
           type="text"
-          placeholder="Search onboarded charities, or nonprofits with a Solana wallet..."
+          placeholder="Search charities and nonprofits..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           className="pl-10"
@@ -237,7 +248,7 @@ export function CharitySearch({ onSelect, selectedId }: CharitySearchProps) {
       {!isLoading && selectable.length === 0 && searchQuery && (
         <div className="text-center py-8 text-muted-foreground">
           <Heart className="h-8 w-8 mx-auto mb-2 opacity-50" />
-          <p className="text-sm">No onboarded charities found</p>
+          <p className="text-sm">No charities found</p>
           <p className="text-xs mt-1">Try a different search term or adjust filters</p>
         </div>
       )}
@@ -313,7 +324,7 @@ function CharityCard({ charity, isSelected, onSelect, disabled }: CharityCardPro
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-medium truncate">{charity.name}</span>
-            {charity.source === "local" && (
+            {charity.source === "local" && charity.onboarded !== false && (
               <Badge variant="default" className="text-xs bg-green-600">
                 <CheckCircle2 className="h-3 w-3 mr-1" />
                 Verified
@@ -325,7 +336,15 @@ function CharityCard({ charity, isSelected, onSelect, disabled }: CharityCardPro
                 Change API
               </Badge>
             )}
+            {charity.onboarded === false && (
+              <Badge variant="outline" className="text-xs border-amber-500/40 text-amber-600 dark:text-amber-400" data-testid={`badge-not-onboarded-${charity.id}`}>
+                Not onboarded yet
+              </Badge>
+            )}
           </div>
+          {charity.onboarded === false && (
+            <p className="text-xs text-muted-foreground mt-1">You'll ask this charity for permission before the coin is launched.</p>
+          )}
           
           <div className="flex items-center gap-2 mt-1 flex-wrap">
             <Badge variant="outline" className="text-xs">
@@ -438,7 +457,7 @@ export function SelectedCharityDisplay({ charity, onClear }: SelectedCharityDisp
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-medium">{charity.name}</span>
-              {charity.source === "local" && (
+              {charity.source === "local" && charity.onboarded !== false && (
                 <Badge variant="default">
                   <CheckCircle2 className="h-3 w-3 mr-1" />
                   Verified
@@ -448,6 +467,11 @@ export function SelectedCharityDisplay({ charity, onClear }: SelectedCharityDisp
                 <Badge variant="secondary">
                   <Building2 className="h-3 w-3 mr-1" />
                   Change API
+                </Badge>
+              )}
+              {charity.onboarded === false && (
+                <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400" data-testid="badge-selected-not-onboarded">
+                  Not onboarded yet
                 </Badge>
               )}
             </div>

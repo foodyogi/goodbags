@@ -38,6 +38,7 @@ import WidgetBadge from "@/pages/widget-badge";
 import WidgetTicker from "@/pages/widget-ticker";
 import TokenDetailPage from "@/pages/token-detail";
 import CharityPortal from "@/pages/charity-portal";
+import CharityLaunchRequest from "@/pages/charity-launch-request";
 import VerifyEmailPage from "@/pages/verify-email";
 import CharityConfirmX from "@/pages/charity-confirm-x";
 import NotFound from "@/pages/not-found";
@@ -68,6 +69,7 @@ function MainRouter() {
       <Route path="/charity/tokens" component={CharityTokenApproval} />
       <Route path="/tokens/:mint" component={TokenDetailPage} />
       <Route path="/token/:mint">{(params) => <Redirect to={`/tokens/${params.mint}`} />}</Route>
+      <Route path="/charity-portal/request" component={CharityLaunchRequest} />
       <Route path="/charity-portal" component={CharityPortal} />
       <Route component={NotFound} />
     </Switch>

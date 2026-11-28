@@ -77,7 +77,7 @@ const commonIssues = [
     icon: Shield,
     title: "Approving a Coin as a Charity",
     problem: "I represent a charity and want to approve or deny a coin launched in our name",
-    solution: "Open the charity portal link GoodBags sent you for that coin and sign in with your charity's official X account. Only the X account on file for your charity can approve or deny its coins. Approval by email address is not possible.",
+    solution: "If GoodBags emailed you a permission request, the coin hasn't been launched yet: open the link, review the coin and fee split, and approve or decline. To approve, confirm how you receive your share, a Solana wallet or your X account (sign in with it). For a coin already launched for your charity, open the charity portal link GoodBags sent you for that coin and sign in with your charity's official X account; only the X account on file can approve or deny it.",
   },
 ];
 

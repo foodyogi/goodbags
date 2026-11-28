@@ -33,9 +33,12 @@ import {
 } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
-import { Rocket, Wallet, CheckCircle2, Loader2, ExternalLink, Heart, AlertTriangle, Shield, Upload, Link as LinkIcon, Info, Coins, FlaskConical, LayoutDashboard, CheckCircle, XCircle } from "lucide-react";
+import { Rocket, Mail, Wallet, CheckCircle2, Loader2, ExternalLink, Heart, AlertTriangle, Shield, Upload, Link as LinkIcon, Info, Coins, FlaskConical, LayoutDashboard, CheckCircle, XCircle } from "lucide-react";
 import { SiX } from "react-icons/si";
 import { Link } from "wouter";
+import { SPLIT_COPY } from "@shared/launch-split-copy";
+import { saveLaunchRequest, type LaunchRequestView } from "@/lib/launch-requests";
+import { Input as PlainInput } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -117,6 +120,7 @@ interface StoredFormData {
     category: string;
     source: 'local' | 'change';
     solanaAddress?: string | null;
+    onboarded?: boolean;
   };
   timestamp: number;
 }
@@ -184,6 +188,8 @@ interface SelectedCharity {
   twitterHandle?: string | null;
   countryName?: string | null;
   source: "local" | "change";
+  // false: not onboarded yet, so the creator asks the charity's permission before launching
+  onboarded?: boolean;
 }
 
 type ImageSourceType = "url" | "upload";
@@ -245,6 +251,13 @@ export function TokenLaunchForm() {
   // Test launch: a dry run on GoodBags' server (POST /api/tokens/test-launch). No wallet,
   // no transaction, no Bags.fm launch call, nothing on-chain and nothing saved.
   const [testMode, setTestMode] = useState(false);
+
+  // Launch requests: permission from a charity that hasn't onboarded, asked BEFORE launch
+  // (server/launch-requests.ts). launchRequest is set when launching from an approved request.
+  const [launchRequest, setLaunchRequest] = useState<{ id: string; key: string; charityName: string } | null>(null);
+  const [creatorEmail, setCreatorEmail] = useState("");
+  const [requestResult, setRequestResult] = useState<{ message: string; charityEmailFound: boolean; emailSent: boolean } | null>(null);
+  const needsPermission = !!selectedCharity && selectedCharity.onboarded === false && !launchRequest;
   
   // Token name duplicate detection
   const [nameSearchResults, setNameSearchResults] = useState<TokenNameSearchResult | null>(null);
@@ -381,6 +394,37 @@ export function TokenLaunchForm() {
     console.log('[TokenLaunchForm] Form populated from URL params');
   }, [form]);
   
+  // Launch from an approved launch request (?request=<id>&key=<creator key>, from My Impact or the email)
+  useEffect(() => {
+    const params = getUrlParams();
+    const requestId = params.get("request");
+    const key = params.get("key");
+    if (!requestId || !key) return;
+    urlParamsProcessedRef.current = true;
+    (async () => {
+      const res = await fetch(`/api/launch-requests/${encodeURIComponent(requestId)}?key=${encodeURIComponent(key)}`);
+      const request: LaunchRequestView | null = res.ok ? await res.json() : null;
+      if (!request) {
+        toast({ title: "Request not found", description: "This launch link isn't valid.", variant: "destructive" });
+        return;
+      }
+      saveLaunchRequest({ id: request.id, key, charityName: request.charityName, symbol: request.coin.symbol });
+      if (request.status !== "approved" || !request.charityRecordId) {
+        toast({ title: "Not ready to launch", description: `This request is ${request.status}.`, variant: "destructive" });
+        return;
+      }
+      // The coin launches with the details the charity approved (the server enforces this)
+      form.setValue("name", request.coin.name);
+      form.setValue("symbol", request.coin.symbol);
+      form.setValue("description", request.coin.description ?? "");
+      form.setValue("imageUrl", request.coin.imageUrl ?? "");
+      form.setValue("initialBuyAmount", request.coin.initialBuyAmount);
+      setDonateCreatorPercent(request.coin.donateCreatorPercent);
+      setSelectedCharity({ id: request.charityRecordId, name: request.charityName, category: "general", source: "local", onboarded: true });
+      setLaunchRequest({ id: request.id, key, charityName: request.charityName });
+    })().catch(() => toast({ title: "Couldn't load the request", variant: "destructive" }));
+  }, [form, toast]);
+
   // Fallback: Restore form data from localStorage if URL params weren't available
   useEffect(() => {
     // Only run once, and only if URL params weren't processed
@@ -412,6 +456,7 @@ export function TokenLaunchForm() {
         category: storedData.charity.category,
         source: storedData.charity.source,
         solanaAddress: storedData.charity.solanaAddress,
+        onboarded: storedData.charity.onboarded,
       });
     }
     
@@ -516,6 +561,8 @@ export function TokenLaunchForm() {
       if (!publicKey) throw new Error("Wallet not connected");
       
       const creatorWallet = publicKey.toBase58();
+      // Launching from an approved request: the server uses the request's charity, recipient and coin
+      const requestRef = launchRequest ? { launchRequestId: launchRequest.id, creatorKey: launchRequest.key } : {};
       
       // Step 1: Prepare token metadata
       setLaunchStep("preparing");
@@ -525,6 +572,7 @@ export function TokenLaunchForm() {
         charitySource: selectedCharity.source,
         charitySolanaAddress: selectedCharity.solanaAddress,
         creatorWallet,
+        ...requestRef,
       });
       const prepareResult = await prepareResponse.json();
       
@@ -552,6 +600,7 @@ export function TokenLaunchForm() {
           charitySource: selectedCharity.source,
           charitySolanaAddress: selectedCharity.solanaAddress,
           donateCreatorPercent,
+          ...requestRef,
         });
         const configResult = await configResponse.json();
         
@@ -582,6 +631,7 @@ export function TokenLaunchForm() {
           configKey: configResult.configKey,
           creatorWallet,
           initialBuyAmountSol: data.initialBuyAmount,
+          ...requestRef,
         });
         const launchTxResult = await launchTxResponse.json();
         
@@ -613,6 +663,7 @@ export function TokenLaunchForm() {
         mintAddress: tokenMint,
         transactionSignature: transactionSignature || `mock_tx_${Date.now()}`,
         donateCreatorPercent,
+        ...requestRef,
       });
       
       return await recordResponse.json() as LaunchResult;
@@ -632,6 +683,7 @@ export function TokenLaunchForm() {
         setLaunchResult(data);
         // Clear stored form data after successful launch
         clearFormDataFromStorage();
+        setLaunchRequest(null);
         setPrefilledFromUrl(false);
         queryClient.invalidateQueries({ queryKey: ["/api/tokens"] });
         queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
@@ -650,6 +702,36 @@ export function TokenLaunchForm() {
         description: friendlyMessage,
         variant: "destructive",
       });
+    },
+  });
+
+  // Ask a charity that hasn't onboarded for permission. Nothing is signed or sent on-chain.
+  const requestMutation = useMutation({
+    mutationFn: async (data: TokenLaunchFormData) => {
+      if (!selectedCharity) throw new Error("Please select a charity");
+      if (!publicKey) throw new Error("Connect the wallet you'll launch the coin with");
+      const response = await apiRequest("POST", "/api/launch-requests", {
+        creatorWallet: publicKey.toBase58(),
+        creatorEmail: creatorEmail.trim(),
+        charitySource: selectedCharity.source,
+        charityId: selectedCharity.id,
+        name: data.name,
+        symbol: data.symbol,
+        description: data.description || null,
+        imageUrl: data.imageUrl || null,
+        initialBuyAmount: data.initialBuyAmount,
+        donateCreatorPercent,
+      });
+      return response.json() as Promise<{ success: boolean; requestId: string; creatorKey: string; message: string; charityEmailFound: boolean; emailSent: boolean }>;
+    },
+    onSuccess: (result, data) => {
+      saveLaunchRequest({ id: result.requestId, key: result.creatorKey, charityName: selectedCharity?.name ?? "", symbol: data.symbol.toUpperCase() });
+      setRequestResult({ message: result.message, charityEmailFound: result.charityEmailFound, emailSent: result.emailSent });
+      clearFormDataFromStorage();
+      toast({ title: "Permission request saved", description: result.message });
+    },
+    onError: (error: Error) => {
+      toast({ title: "Request not sent", description: error.message, variant: "destructive" });
     },
   });
 
@@ -698,7 +780,9 @@ export function TokenLaunchForm() {
     twitterHandle?: string | null;
     countryName?: string | null;
     source: "local" | "change";
+    onboarded?: boolean;
   }) => {
+    setRequestResult(null);
     const rawId = charity.id.replace(/^(local-|change-)/, "");
     const source = charity.source;
     setSelectedCharity({
@@ -991,7 +1075,14 @@ export function TokenLaunchForm() {
         )}
         
         <Form {...form}>
-          <form onSubmit={form.handleSubmit((data) => launchMutation.mutate(data))} className="space-y-5">
+          <form onSubmit={form.handleSubmit((data) => (needsPermission && !testMode ? requestMutation.mutate(data) : launchMutation.mutate(data)))} className="space-y-5">
+            {launchRequest && (
+              <div className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm" data-testid="banner-launch-request">
+                <CheckCircle2 className="h-4 w-4 text-green-600 inline mr-1" />
+                Approved by <strong>{launchRequest.charityName}</strong>, ready to launch. The coin launches with the details the
+                charity approved, and its share goes to the payout the charity confirmed.
+              </div>
+            )}
             <FormField
               control={form.control}
               name="name"
@@ -1353,27 +1444,24 @@ export function TokenLaunchForm() {
                 const split = effectiveSplitForNewLaunch(validTier);
                 return (
                   <>
-                    <p className="text-xs text-muted-foreground">Share of this coin's shared trading fees:</p>
+                    <p className="text-xs text-muted-foreground">{SPLIT_COPY.intro}</p>
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">Charity</span>
+                      <span className="text-muted-foreground">{SPLIT_COPY.charity}</span>
                       <span className="font-medium" data-testid="text-split-charity">{formatPercent(split.charityPercent)}</span>
                     </div>
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">You (creator, including the 25% deployer share)</span>
+                      <span className="text-muted-foreground">{SPLIT_COPY.creator}</span>
                       <span className="font-medium" data-testid="text-split-creator">{formatPercent(split.creatorPercent)}</span>
                     </div>
                     <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">FYI buyback (reserved, none executed yet)</span>
+                      <span className="text-muted-foreground">{SPLIT_COPY.buyback}</span>
                       <span className="font-medium" data-testid="text-split-buyback">{formatPercent(split.buybackPercent)}</span>
                     </div>
                   </>
                 );
               })()}
               <div className="pt-2 border-t border-muted space-y-2">
-                <p className="text-xs text-muted-foreground">
-                  Bags.fm pays 25% of a coin's shared fees to the wallet that deploys it, which is you, and the
-                  GoodBags split covers the other 75%.
-                </p>
+                <p className="text-xs text-muted-foreground">{SPLIT_COPY.deployerNote}</p>
                 <p className="text-xs text-muted-foreground">
                   <span className="font-medium text-foreground">How the charity gets paid:</span>{" "}
                   the charity's share builds up in the coin's fee config and the charity claims it on{" "}
@@ -1398,7 +1486,7 @@ export function TokenLaunchForm() {
                   <strong>Charity Notification:</strong> The selected charity will be notified about your token and can review it.
                 </li>
                 <li>
-                  <strong>Approval Required:</strong> Charities can approve or deny tokens. Approved tokens are labeled &quot;Official&quot; while denied tokens show &quot;Not Endorsed&quot;.
+                  <strong>Approval Required:</strong> A charity that hasn&apos;t onboarded must approve your coin before it can be launched; it&apos;s then labeled &quot;Official&quot;. Onboarded charities can approve or deny a coin after launch: approved coins are labeled &quot;Official&quot; while denied ones show &quot;Not Endorsed&quot;.
                 </li>
                 <li>
                   <strong>Wallet Tracking:</strong> Your creator wallet address is permanently recorded on-chain and linked to this token.
@@ -1480,6 +1568,37 @@ export function TokenLaunchForm() {
               )}
             </div>
 
+            {needsPermission && !testMode && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 space-y-3" data-testid="section-permission-request">
+                <p className="text-sm">
+                  <strong>{selectedCharity?.name}</strong> hasn't onboarded on GoodBags yet, so it has to approve this coin first.
+                  We'll email the charity your coin details and fee split. Nothing is launched and no SOL is spent until it approves;
+                  then you launch from <Link href="/my-impact" className="text-primary hover:underline">My Impact</Link> with one click.
+                </p>
+                <div className="space-y-1">
+                  <Label htmlFor="input-creator-email" className="text-xs">Your email (optional, to hear when the charity decides)</Label>
+                  <PlainInput
+                    id="input-creator-email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={creatorEmail}
+                    onChange={(e) => setCreatorEmail(e.target.value)}
+                    data-testid="input-creator-email"
+                  />
+                </div>
+                {requestResult && (
+                  <div className="rounded-md border p-3 text-sm space-y-1" data-testid="text-request-result">
+                    <p>{requestResult.message}</p>
+                    {!requestResult.charityEmailFound && (
+                      <p>
+                        <Link href="/charities/apply" className="text-primary hover:underline">Invite it to register</Link>
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div ref={launchButtonRef}>
               {!isAuthenticated && !testMode ? (
                 <div className="rounded-lg border border-border bg-muted/50 p-4 text-center">
@@ -1502,6 +1621,7 @@ export function TokenLaunchForm() {
                           category: selectedCharity.category,
                           source: selectedCharity.source,
                           solanaAddress: selectedCharity.solanaAddress,
+                          onboarded: selectedCharity.onboarded,
                         } : undefined,
                       });
                       const currentPath = window.location.pathname + window.location.search + (window.location.hash || '#launch-form');
@@ -1552,6 +1672,7 @@ export function TokenLaunchForm() {
                           category: selectedCharity.category,
                           source: selectedCharity.source,
                           solanaAddress: selectedCharity.solanaAddress,
+                          onboarded: selectedCharity.onboarded,
                         } : undefined,
                       });
                     }}
@@ -1562,10 +1683,20 @@ export function TokenLaunchForm() {
                 <Button 
                   type="submit" 
                   className="w-full gap-2"
-                  disabled={launchMutation.isPending || !selectedCharity}
+                  disabled={launchMutation.isPending || requestMutation.isPending || !selectedCharity}
                   data-testid="button-submit-launch"
                 >
-                  {launchMutation.isPending ? (
+                  {requestMutation.isPending ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Sending request...
+                    </>
+                  ) : needsPermission && !testMode ? (
+                    <>
+                      <Mail className="h-4 w-4" />
+                      Request permission from this charity
+                    </>
+                  ) : launchMutation.isPending ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       {getStepMessage()}

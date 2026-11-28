@@ -4,6 +4,9 @@ import {
   charities,
   auditLogs,
   buybacks,
+  launchRequests,
+  type LaunchRequest,
+  type InsertLaunchRequest,
   type LaunchedToken, 
   type InsertLaunchedToken,
   type Donation,
@@ -53,6 +56,14 @@ export interface IStorage {
   updateCharityFields(id: string, fields: Partial<Charity>): Promise<Charity | undefined>;
   getMergedIntoId(id: string): Promise<string | undefined>;
   getTokensForCharity(charityId: string): Promise<MergedToken[]>;
+  getCharityByChangeId(changeId: string): Promise<Charity | undefined>;
+
+  // Launch requests (server/launch-requests.ts)
+  createLaunchRequest(request: InsertLaunchRequest): Promise<LaunchRequest>;
+  getLaunchRequestById(id: string): Promise<LaunchRequest | undefined>;
+  getLaunchRequestByTokenHash(hash: string): Promise<LaunchRequest | undefined>;
+  findPendingLaunchRequest(q: { creatorWallet: string; charitySource: string; charityId: string; symbol: string }): Promise<LaunchRequest | undefined>;
+  updateLaunchRequest(id: string, fromStatus: string, fields: Partial<LaunchRequest>): Promise<LaunchRequest | undefined>;
   mergeCharity(plan: MergePlan): Promise<{ movedTokens: MergedToken[] }>;
   getDefaultCharity(): Promise<Charity | undefined>;
   seedDefaultCharities(): Promise<void>;
@@ -327,6 +338,53 @@ export class DatabaseStorage implements IStorage {
         (tokens.length ? `${tokens.length} launched token(s) reference it and were not changed: ${tokens.map((t) => t.mintAddress).join(", ")}` : "no launched tokens reference it")
       );
     }
+  }
+
+  async getCharityByChangeId(changeId: string): Promise<Charity | undefined> {
+    const [charity] = await db.select().from(charities).where(eq(charities.changeId, changeId));
+    return charity || undefined;
+  }
+
+  async createLaunchRequest(request: InsertLaunchRequest): Promise<LaunchRequest> {
+    const [created] = await db.insert(launchRequests).values(request).returning();
+    return created;
+  }
+
+  async getLaunchRequestById(id: string): Promise<LaunchRequest | undefined> {
+    const [request] = await db.select().from(launchRequests).where(eq(launchRequests.id, id));
+    return request || undefined;
+  }
+
+  async getLaunchRequestByTokenHash(hash: string): Promise<LaunchRequest | undefined> {
+    const [request] = await db.select().from(launchRequests).where(eq(launchRequests.approvalTokenHash, hash));
+    return request || undefined;
+  }
+
+  async findPendingLaunchRequest(q: { creatorWallet: string; charitySource: string; charityId: string; symbol: string }): Promise<LaunchRequest | undefined> {
+    const [request] = await db
+      .select()
+      .from(launchRequests)
+      .where(and(
+        eq(launchRequests.creatorWallet, q.creatorWallet),
+        eq(launchRequests.charitySource, q.charitySource),
+        eq(launchRequests.charityId, q.charityId),
+        eq(launchRequests.symbol, q.symbol),
+        eq(launchRequests.status, "pending"),
+      ))
+      .orderBy(desc(launchRequests.createdAt))
+      .limit(1);
+    return request || undefined;
+  }
+
+  // Changes the request only while it still has fromStatus, so a decision or a launch happens once
+  async updateLaunchRequest(id: string, fromStatus: string, fields: Partial<LaunchRequest>): Promise<LaunchRequest | undefined> {
+    const { id: _id, createdAt: _createdAt, ...rest } = fields;
+    const [updated] = await db
+      .update(launchRequests)
+      .set({ ...rest, updatedAt: new Date() })
+      .where(and(eq(launchRequests.id, id), eq(launchRequests.status, fromStatus)))
+      .returning();
+    return updated || undefined;
   }
 
   async getTokensForCharity(charityId: string): Promise<MergedToken[]> {

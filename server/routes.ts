@@ -22,6 +22,10 @@ import { registerSeoRoutes } from "./seo";
 import { registerTestLaunchRoute } from "./test-launch";
 import { registerTxCheckRoute } from "./launch-tx-check";
 import { registerLaunchExclusionGuard } from "./launch-exclusion";
+import { claimLaunchRequest, registerLaunchRequestGuard, registerLaunchRequestRoutes } from "./launch-requests";
+import { sendLaunchPermissionRequestEmail, sendLaunchRequestDecisionEmail } from "./email-service";
+import { splitLines, SPLIT_COPY } from "@shared/launch-split-copy";
+import type { DonationTier } from "@shared/feeSplit";
 import { seedPublicCharities } from "./charity-fallback";
 import { registerRetiredCharityEmailRoutes } from "./retired-routes";
 import { registerCharityOnboardingRoutes } from "./charity-onboarding";
@@ -1479,6 +1483,54 @@ export async function registerRoutes(
     getChangeNonprofit: (id) => changeApi.getNonprofitById(id),
   });
 
+  // Permission from a charity before a coin is launched for it (server/launch-requests.ts).
+  // The guard runs after the exclusion check: a launch that names a request uses its charity and coin.
+  const launchRequestDeps = {
+    rateLimit: rateLimitMiddleware(5),
+    getCharityById: (id: string) => storage.getCharityById(id),
+    getCharityByChangeId: (id: string) => storage.getCharityByChangeId(id),
+    getChangeNonprofit: async (id: string) => {
+      const np = await changeApi.getNonprofitById(id);
+      return np && {
+        id: np.id, name: np.name, ein: np.ein, mission: np.mission, website: np.website, email: np.email,
+        category: changeApi.mapChangeCategory(np.category), hasSolanaWallet: changeApi.hasValidSolanaWallet(np),
+      };
+    },
+    createCharity: (charity: Parameters<typeof storage.createCharity>[0]) => storage.createCharity(charity),
+    updateCharityFields: (id: string, fields: Partial<Charity>) => storage.updateCharityFields(id, fields),
+    createLaunchRequest: (request: Parameters<typeof storage.createLaunchRequest>[0]) => storage.createLaunchRequest(request),
+    getLaunchRequestById: (id: string) => storage.getLaunchRequestById(id),
+    getLaunchRequestByTokenHash: (hash: string) => storage.getLaunchRequestByTokenHash(hash),
+    findPendingLaunchRequest: (q: Parameters<typeof storage.findPendingLaunchRequest>[0]) => storage.findPendingLaunchRequest(q),
+    updateLaunchRequest: (id: string, fromStatus: string, fields: Parameters<typeof storage.updateLaunchRequest>[2]) => storage.updateLaunchRequest(id, fromStatus, fields),
+    createAuditLog: (log: Parameters<typeof storage.createAuditLog>[0]) => storage.createAuditLog(log),
+    sendPermissionEmail: (request: Parameters<typeof storage.createLaunchRequest>[0] & { charityEmail: string | null; expiresAt: Date }, reviewLink: string) =>
+      sendLaunchPermissionRequestEmail({
+        charityName: request.charityName,
+        charityEmail: request.charityEmail!,
+        creatorWallet: request.creatorWallet,
+        creatorXHandle: request.creatorXHandle ?? null,
+        coin: { name: request.name, symbol: request.symbol, description: request.description ?? null, imageUrl: request.imageUrl ?? null, initialBuyAmount: request.initialBuyAmount ?? "0" },
+        splitLines: splitLines((request.donateCreatorPercent ?? 0) as DonationTier),
+        splitIntro: SPLIT_COPY.intro,
+        deployerNote: SPLIT_COPY.deployerNote,
+        reviewLink,
+        expiresAt: request.expiresAt,
+      }),
+    sendDecisionEmail: (request: { creatorEmail: string | null; charityName: string; name: string; symbol: string; status: string; decisionNote: string | null }, launchLink: string) =>
+      sendLaunchRequestDecisionEmail({
+        creatorEmail: request.creatorEmail!,
+        charityName: request.charityName,
+        coinName: request.name,
+        coinSymbol: request.symbol,
+        approved: request.status === "approved",
+        note: request.decisionNote,
+        launchLink,
+      }),
+  };
+  registerLaunchRequestRoutes(app, launchRequestDeps);
+  registerLaunchRequestGuard(app, launchRequestDeps);
+
   app.post("/api/tokens/prepare", rateLimitMiddleware(10), async (req, res) => {
     try {
       const validated = tokenLaunchRequestSchema.parse(req.body);
@@ -2049,6 +2101,13 @@ export async function registerRoutes(
       const charityDonation = (initialBuy * (charityBps / 10000) / 100).toFixed(9);
       const platformFee = (initialBuy * (buybackBps / 10000) / 100).toFixed(9);
       
+      // A launch from an approved launch request: claim the request once (so it can't be reused);
+      // the charity approved this coin, so it is endorsed ("Official") from the start
+      const launchRequest = res.locals.launchRequest as import("@shared/schema").LaunchRequest | undefined;
+      if (launchRequest && !(await claimLaunchRequest(launchRequestDeps, launchRequest, mintAddress))) {
+        return res.status(409).json({ success: false, error: "This launch request has already been used to launch a coin." });
+      }
+
       // Create the token record with charity approval tracking and fee split
       const token = await storage.createLaunchedToken({
         name: validated.name,
@@ -2059,7 +2118,9 @@ export async function registerRoutes(
         creatorWallet: validated.creatorWallet,
         charityId: charityInfo.id,
         // Charity approval tracking
-        charityApprovalStatus: isTestLaunch ? "not_applicable" : "pending", // Test tokens don't need approval
+        charityApprovalStatus: launchRequest ? TOKEN_APPROVAL_STATUS.APPROVED : isTestLaunch ? "not_applicable" : "pending", // Test tokens don't need approval
+        charityApprovalNote: launchRequest?.decisionNote ?? null,
+        charityRespondedAt: launchRequest?.decidedAt ?? null,
         charityName: charityInfo.name,
         charityEmail: charityInfo.email,
         charityWebsite: charityInfo.website,
@@ -2109,9 +2170,19 @@ export async function registerRoutes(
         });
       }
       
-      // Send email notification to charity (only for real launches with email)
+      if (launchRequest) {
+        await storage.createAuditLog({
+          action: "TOKEN_APPROVED_BY_CHARITY",
+          entityType: "token",
+          entityId: token.id,
+          details: JSON.stringify({ via: "launch_request", launchRequestId: launchRequest.id, charityId: charityInfo.id }),
+        });
+      }
+
+      // Send email notification to charity (only for real launches with email; a coin the
+      // charity approved through a launch request needs no further approval)
       let emailSent = false;
-      if (!isTestLaunch && charityInfo.email) {
+      if (!isTestLaunch && charityInfo.email && !launchRequest) {
         const approvalLink = generateApprovalLink(mintAddress, charityInfo.id);
         const emailResult = await sendCharityApprovalEmail({
           charityName: charityInfo.name,
