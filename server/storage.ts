@@ -20,7 +20,7 @@ import {
 import { db } from "./db";
 import { eq, desc, sql, and, inArray } from "drizzle-orm";
 import { isValidSolanaPublicKey, isValidTxSignature, verifiedDonationTotals } from "@shared/solana";
-import { seedUpdateFor } from "./charity-onboarding";
+import { applyMerge, seedUpdateFor, type MergePlan, type MergedToken } from "./charity-onboarding";
 
 export interface IStorage {
   // Charity methods
@@ -51,6 +51,8 @@ export interface IStorage {
   updateCharityXHandle(id: string, twitterHandle: string, verified: boolean): Promise<Charity | undefined>;
   updateCharityFields(id: string, fields: Partial<Charity>): Promise<Charity | undefined>;
   getMergedIntoId(id: string): Promise<string | undefined>;
+  getTokensForCharity(charityId: string): Promise<MergedToken[]>;
+  mergeCharity(plan: MergePlan): Promise<{ movedTokens: MergedToken[] }>;
   getDefaultCharity(): Promise<Charity | undefined>;
   seedDefaultCharities(): Promise<void>;
   
@@ -306,6 +308,39 @@ export class DatabaseStorage implements IStorage {
     } catch {
       return undefined;
     }
+  }
+
+  async getTokensForCharity(charityId: string): Promise<MergedToken[]> {
+    return db
+      .select({ id: launchedTokens.id, mintAddress: launchedTokens.mintAddress })
+      .from(launchedTokens)
+      .where(eq(launchedTokens.charityId, charityId));
+  }
+
+  // One transaction: if any step fails, nothing is changed (server/charity-onboarding.ts applyMerge)
+  async mergeCharity(plan: MergePlan): Promise<{ movedTokens: MergedToken[] }> {
+    return db.transaction((tx) =>
+      applyMerge({
+        updateCharity: async (id, fields) => {
+          const { id: _id, createdAt: _createdAt, ...rest } = fields;
+          await tx.update(charities).set({ ...rest, updatedAt: new Date() }).where(eq(charities.id, id));
+        },
+        tokensForCharity: (charityId) =>
+          tx.select({ id: launchedTokens.id, mintAddress: launchedTokens.mintAddress })
+            .from(launchedTokens)
+            .where(eq(launchedTokens.charityId, charityId)),
+        // Only the charity id reference changes; mint, fee split and claim data are untouched
+        repointTokens: async (fromCharityId, toCharityId) => {
+          await tx.update(launchedTokens).set({ charityId: toCharityId }).where(eq(launchedTokens.charityId, fromCharityId));
+        },
+        setStatus: async (id, status) => {
+          await tx.update(charities).set({ status, updatedAt: new Date() }).where(eq(charities.id, id));
+        },
+        audit: async (log) => {
+          await tx.insert(auditLogs).values(log);
+        },
+      }, plan)
+    );
   }
 
   async getDefaultCharity(): Promise<Charity | undefined> {

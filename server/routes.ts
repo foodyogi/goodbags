@@ -434,20 +434,8 @@ export async function registerRoutes(
     }
   });
 
-  // Get charity by ID
-  app.get("/api/charities/:id", async (req, res) => {
-    try {
-      const charity = await storage.getCharityById(req.params.id);
-      // Only approved charities are public; applications in progress are not
-      if (!charity || charity.status !== CHARITY_STATUS.APPROVED) {
-        return res.status(404).json({ error: "Charity not found" });
-      }
-      res.json(toPublicCharity(charity));
-    } catch (error) {
-      console.error("Get charity error:", error);
-      res.status(500).json({ error: "Failed to fetch charity" });
-    }
-  });
+  // Get charity by ID: registered with the onboarding routes (server/charity-onboarding.ts),
+  // so a merged record's id resolves to the record it was merged into
 
   // === CHARITY VERIFICATION ENDPOINTS ===
 
@@ -887,9 +875,17 @@ export async function registerRoutes(
         }
       });
       
+      // Merged records, for the audit trail
+      const merged = await Promise.all(
+        charities
+          .filter((c) => c.status === CHARITY_STATUS.MERGED)
+          .map(async (c) => ({ id: c.id, name: c.name, mergedInto: (await storage.getMergedIntoId(c.id)) ?? null, updatedAt: c.updatedAt }))
+      );
+
       res.json({
         pending,
         awaitingApproval,
+        merged,
       });
     } catch (error) {
       console.error("Get pending charities error:", error);
@@ -907,6 +903,8 @@ export async function registerRoutes(
     updateCharityStatus: (id, status, verifiedAt) => storage.updateCharityStatus(id, status, verifiedAt),
     createAuditLog: (log) => storage.createAuditLog(log),
     getMergedIntoId: (id) => storage.getMergedIntoId(id),
+    getTokensForCharity: (id) => storage.getTokensForCharity(id),
+    mergeCharity: (plan) => storage.mergeCharity(plan),
     rateLimit: rateLimitMiddleware(10),
   });
 

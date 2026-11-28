@@ -7,6 +7,7 @@ import { CHARITY_STATUS, type Charity } from "../shared/schema";
 import { toPublicCharity } from "../shared/public";
 import { isCharityOnboarded } from "../shared/charities";
 import {
+  applyMerge,
   findDuplicateCharities,
   registerCharityOnboardingRoutes,
   seedUpdateFor,
@@ -49,6 +50,9 @@ const julianasApplication = () => charity({
 let rows: Map<string, Charity>;
 let audit: { action: string; entityId?: string | null; details?: string | null }[];
 let signedInAs: string | undefined;
+type FakeToken = { id: string; mintAddress: string; charityId: string | null; charityBps: number; creatorBps: number; charityTwitter: string | null; transactionSignature: string };
+let tokens: FakeToken[];
+let failStep: string | undefined;
 let server: Server;
 
 const deps: CharityOnboardingDeps = {
@@ -62,6 +66,24 @@ const deps: CharityOnboardingDeps = {
   getMergedIntoId: async (id) => {
     const log = audit.find((l) => l.action === "CHARITY_MERGED" && l.entityId === id);
     return log ? JSON.parse(log.details!).mergedInto : undefined;
+  },
+  getTokensForCharity: async (id) => tokens.filter((t) => t.charityId === id).map(({ id, mintAddress }) => ({ id, mintAddress })),
+  // A transaction: every write of applyMerge, all undone if any step fails
+  mergeCharity: async (plan) => {
+    const snapshot = { rows: new Map([...rows].map(([k, v]) => [k, { ...v }])), tokens: tokens.map((t) => ({ ...t })), audit: [...audit] };
+    const step = (name: string) => { if (failStep === name) throw new Error(`${name} failed`); };
+    try {
+      return await applyMerge({
+        updateCharity: async (id, fields) => { step("updateCharity"); await update(id, fields); },
+        tokensForCharity: async (id) => tokens.filter((t) => t.charityId === id).map(({ id, mintAddress }) => ({ id, mintAddress })),
+        repointTokens: async (fromId, toId) => { tokens.filter((t) => t.charityId === fromId).forEach((t) => { t.charityId = toId; }); step("repointTokens"); },
+        setStatus: async (id, status) => { step("setStatus"); await update(id, { status }); },
+        audit: async (log) => { step("audit"); audit.push(log); },
+      }, plan);
+    } catch (error) {
+      rows = snapshot.rows; tokens = snapshot.tokens; audit = snapshot.audit;
+      throw error;
+    }
   },
   rateLimit: (_req, _res, next) => next(),
 };
@@ -88,6 +110,8 @@ beforeEach(() => {
   rows = new Map([directoryJulianas(), julianasApplication()].map((c) => [c.id, c]));
   audit = [];
   signedInAs = undefined;
+  tokens = [];
+  failStep = undefined;
 });
 
 async function call(method: string, path: string, body?: unknown, secret?: string) {
@@ -200,14 +224,16 @@ test("editing the handle resets X confirmation; an unchanged handle keeps it", a
 // ---- Approval merge ----
 
 test("duplicates are found by EIN, X handle or website domain, only among approved charities", () => {
-  const app = charity({ id: "a", registrationNumber: "12-3456789", twitterHandle: "@SomeOrg", website: "https://www.some.org/about" });
+  const app = charity({ id: "a", name: "Some Org", registrationNumber: "12-3456789", twitterHandle: "@SomeOrg", website: "https://www.some.org/about" });
   const byEin = charity({ id: "ein", status: CHARITY_STATUS.APPROVED, registrationNumber: "123456789" });
   const byHandle = charity({ id: "x", status: CHARITY_STATUS.APPROVED, twitterHandle: "someorg" });
   const byDomain = charity({ id: "web", status: CHARITY_STATUS.APPROVED, website: "http://some.org" });
   const pending = charity({ id: "p", twitterHandle: "someorg" });
-  const other = charity({ id: "o", status: CHARITY_STATUS.APPROVED, website: "https://other.org", twitterHandle: "other" });
-  const found = findDuplicateCharities(app, [app, byEin, byHandle, byDomain, pending, other]);
-  assert.deepEqual(found.map((d) => [d.id, d.reasons]), [["ein", ["EIN"]], ["x", ["X handle"]], ["web", ["website domain"]]]);
+  const other = charity({ id: "o", name: "Other", status: CHARITY_STATUS.APPROVED, website: "https://other.org", twitterHandle: "other" });
+  const byName = charity({ id: "n", name: "  some-org ", status: CHARITY_STATUS.APPROVED });
+  for (const c of [byEin, byHandle, byDomain, pending]) c.name = `Unrelated ${c.id}`;
+  const found = findDuplicateCharities(app, [app, byEin, byHandle, byDomain, pending, other, byName]);
+  assert.deepEqual(found.map((d) => [d.id, d.reasons]), [["ein", ["EIN"]], ["x", ["X handle"]], ["web", ["website domain"]], ["n", ["name"]]]);
 });
 
 test("approval needs a valid X handle for X payout", async () => {
@@ -336,4 +362,169 @@ test("the verification email links X-payout charities to the confirm page", asyn
   const link = `https://goodbags.tech/charities/${APPLICATION_ID}/confirm-x`;
   assert.ok(sent[0].text.includes(link) && sent[0].html.includes(link));
   assert.ok(!sent[1].text.includes("confirm-x") && !sent[1].html.includes("confirm-x"));
+});
+
+// ---- Merging a duplicate that was approved before 1.0.14 ----
+
+// The live case: an approved record with a website as its handle, email and EIN verified, not onboarded,
+// and the onboarded directory record with a confirmed @julianasfarm
+const approvedDuplicate = () => ({
+  ...julianasApplication(),
+  name: "Juliana's Animal Sanctuary",
+  website: "https://julianasfarm.org",
+  status: CHARITY_STATUS.APPROVED,
+  verifiedAt: new Date("2026-11-21"),
+});
+const onboardedDirectory = () => ({ ...directoryJulianas(), xHandleVerified: true });
+const merge = (body: unknown, secret = ADMIN, id = APPLICATION_ID) => call("POST", `/api/admin/charities/${id}/merge`, body, secret);
+
+const LIVE_MINT = "4fbw1WJoYgiGE9gCf2ELAeCuwadZ87HU4sLffRB3BAGS";
+
+function liveCase() {
+  rows = new Map([onboardedDirectory(), approvedDuplicate()].map((c) => [c.id, c]));
+  tokens = [
+    { id: "t1", mintAddress: "mintA", charityId: APPLICATION_ID, charityBps: 5625, creatorBps: 4000, charityTwitter: "julianasfarm.org", transactionSignature: "sigA" },
+    { id: "t2", mintAddress: LIVE_MINT, charityId: "julianas-animal-sanctuary", charityBps: 7125, creatorBps: 2500, charityTwitter: "julianasfarm", transactionSignature: "sigB" },
+  ];
+}
+
+test("merging an approved duplicate requires the admin secret", async () => {
+  liveCase();
+  assert.equal((await merge({ mergeIntoId: "julianas-animal-sanctuary" }, "")).status, 401);
+  assert.equal((await merge({ mergeIntoId: "julianas-animal-sanctuary" }, "wrong")).status, 401);
+  assert.equal(rows.get(APPLICATION_ID)!.status, CHARITY_STATUS.APPROVED);
+  assert.equal(tokens[0].charityId, APPLICATION_ID);
+  assert.equal((await call("GET", `/api/admin/charities/${APPLICATION_ID}/duplicates`)).status, 401);
+});
+
+test("the preview finds the directory record by name and shows what is kept and copied", async () => {
+  liveCase();
+  const res = await call("GET", `/api/admin/charities/${APPLICATION_ID}/duplicates`, undefined, ADMIN);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.tokensToMove, 1);
+  assert.deepEqual(res.body.tokens, [{ id: "t1", mintAddress: "mintA" }]);
+  const [target] = res.body.duplicates;
+  assert.equal(target.id, "julianas-animal-sanctuary");
+  assert.equal(target.directory, true);
+  assert.deepEqual(target.reasons, ["name"]);
+  assert.deepEqual(target.keeps, { twitterHandle: "julianasfarm", xHandleVerified: true, walletAddress: null, payoutMethod: "twitter", onboarded: true });
+  assert.deepEqual(target.willCopy, ["Official email", "Email verification", "EIN", "Every.org verification"]);
+});
+
+test("merging keeps the target's confirmed handle and onboarded state, copies verification, moves tokens and hides the source", async () => {
+  liveCase();
+  assert.equal((await merge({ mergeIntoId: "not-a-match" })).status, 400);
+  assert.equal((await merge({})).status, 400);
+
+  const res = await merge({ mergeIntoId: "julianas-animal-sanctuary" });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.tokensMoved, 1);
+
+  const kept = rows.get("julianas-animal-sanctuary")!;
+  assert.equal(kept.twitterHandle, "julianasfarm");
+  assert.equal(kept.xHandleVerified, true);
+  assert.equal(kept.payoutMethod, "twitter");
+  assert.equal(kept.walletAddress, null);
+  assert.equal(kept.status, CHARITY_STATUS.APPROVED);
+  assert.equal(toPublicCharity(kept).onboarded, true);
+  assert.equal(kept.email, "info@julianasanimalsanctuary.org");
+  assert.deepEqual(kept.emailVerifiedAt, new Date("2026-11-20"));
+  assert.equal(kept.registrationNumber, "123456789");
+  assert.equal(kept.everyOrgVerified, true);
+  assert.equal(kept.everyOrgId, "eo-1");
+
+  // Token references follow the merge; nothing else about any token changes
+  assert.deepEqual(tokens, [
+    { id: "t1", mintAddress: "mintA", charityId: "julianas-animal-sanctuary", charityBps: 5625, creatorBps: 4000, charityTwitter: "julianasfarm.org", transactionSignature: "sigA" },
+    { id: "t2", mintAddress: LIVE_MINT, charityId: "julianas-animal-sanctuary", charityBps: 7125, creatorBps: 2500, charityTwitter: "julianasfarm", transactionSignature: "sigB" },
+  ]);
+
+  // The source is hidden from the public directory, the launch form and the admin Approved list
+  // (all of which list approved charities only)
+  const source = rows.get(APPLICATION_ID)!;
+  assert.equal(source.status, CHARITY_STATUS.MERGED);
+  assert.deepEqual([...rows.values()].filter((c) => c.status === CHARITY_STATUS.APPROVED).map((c) => c.id), ["julianas-animal-sanctuary"]);
+
+  const log = audit.find((l) => l.action === "CHARITY_MERGED" && l.entityId === APPLICATION_ID);
+  assert.ok(log);
+  const details = JSON.parse(log.details!);
+  assert.equal(details.mergedInto, "julianas-animal-sanctuary");
+  assert.equal(details.tokensMoved, 1);
+  assert.deepEqual(details.tokens, [{ id: "t1", mintAddress: "mintA" }]);
+  assert.ok(details.copied.includes("emailVerifiedAt"));
+
+  // Merging again is refused, and the old confirm link points at the kept record
+  assert.equal((await merge({ mergeIntoId: "julianas-animal-sanctuary" })).status, 400);
+  signedInAs = "julianasfarm";
+  assert.equal((await confirmX()).body.mergedInto, "julianas-animal-sanctuary");
+});
+
+test("a merge never overwrites a target's wallet, payout method or a different email", async () => {
+  const target = charity({
+    id: "dir", name: "Org", status: CHARITY_STATUS.APPROVED, walletAddress: WALLET, payoutMethod: "wallet",
+    email: "director@org.org", twitterHandle: "orgdir",
+  });
+  const source = charity({
+    id: "src", name: "Org", status: CHARITY_STATUS.APPROVED, walletAddress: "8UjmkVVLqBrrMsRkcBWQadQWCzWgWaHnxztwhJ1c8RTP",
+    payoutMethod: "twitter", twitterHandle: "orgsrc", xHandleVerified: true, email: "other@org.org", emailVerifiedAt: new Date(),
+  });
+  rows = new Map([[target.id, target], [source.id, source]]);
+  const res = await merge({ mergeIntoId: "dir" }, ADMIN, "src");
+  assert.equal(res.status, 200);
+  const kept = rows.get("dir")!;
+  assert.equal(kept.walletAddress, WALLET);
+  assert.equal(kept.payoutMethod, "wallet");
+  assert.equal(kept.email, "director@org.org");
+  assert.equal(kept.emailVerifiedAt, null); // the source verified a different address
+  // A confirmed handle improves an unconfirmed one, without changing who is paid
+  assert.equal(kept.twitterHandle, "orgsrc");
+  assert.equal(kept.xHandleVerified, true);
+  assert.equal(isCharityOnboarded(kept), true);
+});
+
+test("only approved records are merged here; pending ones merge on approval", async () => {
+  assert.equal((await merge({ mergeIntoId: "julianas-animal-sanctuary" })).status, 400);
+  assert.equal(rows.get(APPLICATION_ID)!.status, CHARITY_STATUS.EMAIL_VERIFIED);
+});
+
+test("the startup seed never undoes a merge or revives a merged record", async () => {
+  liveCase();
+  await merge({ mergeIntoId: "julianas-animal-sanctuary" });
+  const seed = { twitterHandle: "julianasfarm", payoutMethod: "twitter", countryCode: "CO", countryName: "Colombia" };
+  // The kept record has claimed its listing, so only the country is refreshed
+  const kept = rows.get("julianas-animal-sanctuary")!;
+  assert.deepEqual(seedUpdateFor(kept, seed), { countryCode: "CO", countryName: "Colombia" });
+  // A merged record (even a seeded one) is left exactly as it is
+  assert.deepEqual(seedUpdateFor(rows.get(APPLICATION_ID)!, seed), {});
+  assert.deepEqual(seedUpdateFor({ ...directoryJulianas(), status: CHARITY_STATUS.MERGED }, seed), {});
+  // The seed only touches its own ids; the merged source isn't one of them
+  const { VETTED_CHARITIES } = await import("../shared/schema");
+  assert.ok(!VETTED_CHARITIES.some((c) => c.id === APPLICATION_ID));
+});
+
+for (const step of ["updateCharity", "repointTokens", "setStatus", "audit"]) {
+  test(`a merge that fails at ${step} changes nothing`, async () => {
+    liveCase();
+    const before = { rows: structuredClone([...rows]), tokens: structuredClone(tokens) };
+    failStep = step;
+    const res = await merge({ mergeIntoId: "julianas-animal-sanctuary" });
+    assert.equal(res.status, 500);
+    assert.match(res.body.error, /Nothing was changed/);
+    assert.deepEqual([...rows], before.rows);
+    assert.deepEqual(tokens, before.tokens);
+    assert.equal(audit.length, 0);
+  });
+}
+
+test("old links to a merged record resolve to the kept record; nothing else exposes it", async () => {
+  liveCase();
+  await merge({ mergeIntoId: "julianas-animal-sanctuary" });
+  const old = await call("GET", `/api/charities/${APPLICATION_ID}`);
+  assert.equal(old.status, 200);
+  assert.equal(old.body.id, "julianas-animal-sanctuary");
+  assert.equal(old.body.onboarded, true);
+  assert.equal(old.body.email, undefined); // still the public shape
+  assert.equal((await call("GET", "/api/charities/julianas-animal-sanctuary")).body.id, "julianas-animal-sanctuary");
+  rows.set("pend", charity({ id: "pend" }));
+  assert.equal((await call("GET", "/api/charities/pend")).status, 404);
 });

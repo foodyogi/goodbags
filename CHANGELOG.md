@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.16
+
+- Admin: duplicates that were approved before 1.0.14 can now be merged. Each charity in the Approved tab has a "Merge into…" action. It shows the matching records (directory record first, selected by default) and, before you confirm, what the target keeps (id, name, X handle and confirmation, wallet, payout method, onboarded state), what will be copied, and which launched tokens will be re-pointed. Backed by the admin-only `POST /api/admin/charities/:id/merge`.
+- Merges never downgrade the record that is kept: a confirmed X handle, wallet, payout method and onboarded state are never overwritten. Only what the target lacks, or what improves it, is copied (official email and its verification, EIN, Every.org verification, an X confirmation). The approval-time merge uses the same rules.
+- Each merge runs as one database transaction: the target's update, re-pointing `launched_tokens.charity_id` from the merged record to the kept one, hiding the merged record (status `merged`) and the `CHARITY_MERGED` audit entry, which lists every re-pointed token id and mint. If any step fails, nothing changes. Only the charity id reference on a token changes: no mint, fee split, fee recipient, claim, approval or on-chain data.
+- Duplicates are also matched by identical organisation name.
+- `GET /api/charities/:id` with a merged record's id returns the record it was merged into, so old links keep working. Merged records are hidden from the directory, the launch form and the Approved list, and listed in a collapsed "Merged" list for the audit trail.
+- The startup seed never touches a merged record, so a restart can't undo a merge or revive one.
+
 ## 1.0.15
 
 - A small, low-contrast lock icon at the end of the footer's bottom row links to the admin page (`/admin/charities`), with "Admin" as its accessible label and tooltip. Admin login is unchanged and still needs ADMIN_SECRET; there is no admin link anywhere else.

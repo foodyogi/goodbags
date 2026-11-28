@@ -38,6 +38,15 @@ interface DuplicateCharity {
   website: string | null;
   twitterHandle: string | null;
   reasons: string[];
+  directory: boolean;
+  keeps: { twitterHandle: string | null; xHandleVerified: boolean; walletAddress: string | null; payoutMethod: string; onboarded: boolean };
+  willCopy: string[];
+}
+
+interface DuplicatesResponse {
+  duplicates: DuplicateCharity[];
+  tokensToMove: number;
+  tokens: { id: string; mintAddress: string }[];
 }
 
 type EditableCharity = Pick<Charity, "id" | "name" | "twitterHandle" | "walletAddress" | "xHandleVerified">;
@@ -45,6 +54,7 @@ type EditableCharity = Pick<Charity, "id" | "name" | "twitterHandle" | "walletAd
 interface PendingCharitiesResponse {
   pending: Charity[];
   awaitingApproval: Charity[];
+  merged?: { id: string; name: string; mergedInto: string | null; updatedAt: string }[];
 }
 
 interface AnomalyToken {
@@ -72,6 +82,7 @@ export default function AdminCharities() {
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [editing, setEditing] = useState<EditableCharity | null>(null);
   const [merging, setMerging] = useState<{ charity: Charity; duplicates: DuplicateCharity[] } | null>(null);
+  const [mergingApproved, setMergingApproved] = useState<{ charity: PublicCharity; preview: DuplicatesResponse } | null>(null);
   const { toast } = useToast();
 
   const { data, isLoading, error, refetch } = useQuery<PendingCharitiesResponse>({
@@ -194,6 +205,22 @@ export default function AdminCharities() {
       }
     } catch (err) {
       toast({ title: "Approval Failed", description: err instanceof Error ? err.message : "Something went wrong.", variant: "destructive" });
+    }
+  };
+
+  // Merge an already-approved duplicate: preview the matches first
+  const handleMergeApproved = async (charity: PublicCharity) => {
+    try {
+      const res = await fetch(`/api/admin/charities/${charity.id}/duplicates`, { headers: { "x-admin-secret": adminSecret } });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Failed to check for duplicates");
+      if (!body.duplicates?.length) {
+        toast({ title: "No matches", description: `No other approved charity matches ${charity.name} by EIN, X handle, website or name.` });
+        return;
+      }
+      setMergingApproved({ charity, preview: body });
+    } catch (err) {
+      toast({ title: "Merge Failed", description: err instanceof Error ? err.message : "Something went wrong.", variant: "destructive" });
     }
   };
 
@@ -400,13 +427,30 @@ export default function AdminCharities() {
                             {charity.walletAddress && <code className="break-all">{charity.walletAddress}</code>}
                           </div>
                         </div>
-                        <Button size="sm" variant="outline" onClick={() => setEditing(charity)} data-testid={`button-edit-${charity.id}`}>
-                          <Pencil className="h-3 w-3 mr-1" /> Edit
-                        </Button>
+                        <div className="flex gap-2 shrink-0">
+                          <Button size="sm" variant="outline" onClick={() => setEditing(charity)} data-testid={`button-edit-${charity.id}`}>
+                            <Pencil className="h-3 w-3 mr-1" /> Edit
+                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => handleMergeApproved(charity)} data-testid={`button-merge-${charity.id}`}>
+                            Merge into…
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </ScrollArea>
+              )}
+              {!!data?.merged?.length && (
+                <details className="mt-4 text-sm" data-testid="list-merged">
+                  <summary className="cursor-pointer text-muted-foreground">Merged ({data.merged.length})</summary>
+                  <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                    {data.merged.map((m) => (
+                      <li key={m.id}>
+                        {m.name} <code>{m.id}</code> merged into <code>{m.mergedInto ?? "unknown"}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
             </CardContent>
           </Card>
@@ -489,6 +533,20 @@ export default function AdminCharities() {
         </TabsContent>
       </Tabs>
 
+      {mergingApproved && (
+        <MergeApprovedDialog
+          charity={mergingApproved.charity}
+          preview={mergingApproved.preview}
+          adminSecret={adminSecret}
+          onClose={() => setMergingApproved(null)}
+          onMerged={() => {
+            setMergingApproved(null);
+            refetch();
+            queryClient.invalidateQueries({ queryKey: ["/api/charities"] });
+          }}
+        />
+      )}
+
       {editing && (
         <EditCharityDialog
           charity={editing}
@@ -521,6 +579,7 @@ export default function AdminCharities() {
                   {d.website && <div>Website: {d.website}</div>}
                   {d.twitterHandle && <div>X: @{d.twitterHandle}</div>}
                   <div>Same {d.reasons.join(", ")}</div>
+                  <div>Will copy: {d.willCopy.length ? d.willCopy.join(", ") : "nothing (the record already has it all)"}</div>
                 </div>
                 <Button
                   size="sm"
@@ -548,6 +607,79 @@ export default function AdminCharities() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function MergeApprovedDialog({ charity, preview, adminSecret, onClose, onMerged }: {
+  charity: PublicCharity;
+  preview: DuplicatesResponse;
+  adminSecret: string;
+  onClose: () => void;
+  onMerged: () => void;
+}) {
+  const { toast } = useToast();
+  // Directory records come first, so the default target is the directory record
+  const [targetId, setTargetId] = useState(preview.duplicates[0].id);
+  const [saving, setSaving] = useState(false);
+  const target = preview.duplicates.find((d) => d.id === targetId)!;
+
+  const confirm = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/charities/${charity.id}/merge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-secret": adminSecret },
+        body: JSON.stringify({ mergeIntoId: targetId }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Failed to merge charity");
+      toast({ title: "Charity Merged", description: `${body.message}. ${body.tokensMoved} token(s) re-pointed.` });
+      onMerged();
+    } catch (err) {
+      toast({ title: "Merge Failed", description: err instanceof Error ? err.message : "Something went wrong.", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Merge {charity.name}</DialogTitle>
+          <DialogDescription>
+            <code>{charity.id}</code> will be hidden (status merged) and its links will open the record you choose.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3 text-sm">
+          <div className="space-y-2">
+            {preview.duplicates.map((d) => (
+              <label key={d.id} className="flex items-start gap-2 rounded-lg border p-3 cursor-pointer" data-testid={`merge-option-${d.id}`}>
+                <input type="radio" name="merge-target" checked={d.id === targetId} onChange={() => setTargetId(d.id)} className="mt-1" />
+                <span>
+                  <span className="font-medium">{d.name}</span> {d.directory && <Badge variant="secondary">Directory</Badge>}
+                  <span className="block text-xs text-muted-foreground"><code>{d.id}</code>, same {d.reasons.join(", ")}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="rounded-lg bg-muted/50 p-3 space-y-1 text-xs" data-testid="merge-preview">
+            <div><strong>Keeps:</strong> id <code>{target.id}</code>, name, listing,{" "}
+              X handle {target.keeps.twitterHandle ? `@${target.keeps.twitterHandle} (${target.keeps.xHandleVerified ? "confirmed" : "not confirmed"})` : "none"},{" "}
+              wallet {target.keeps.walletAddress ?? "none"}, payout {target.keeps.payoutMethod},{" "}
+              {target.keeps.onboarded ? "onboarded" : "not onboarded"}</div>
+            <div><strong>Copies:</strong> {target.willCopy.length ? target.willCopy.join(", ") : "nothing (the record already has it all)"}</div>
+            <div><strong>Re-points:</strong> {preview.tokensToMove} launched token(s){preview.tokens.length ? `: ${preview.tokens.map((t) => t.mintAddress).join(", ")}` : ""}. Only the charity link changes; mints, fee splits and fee recipients don't.</div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={confirm} disabled={saving} data-testid="button-confirm-merge">
+            {saving ? "Merging..." : `Merge into ${target.name}`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

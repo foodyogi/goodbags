@@ -1,8 +1,9 @@
 import type { Express, RequestHandler } from "express";
-import { CHARITY_STATUS, type Charity, type InsertAuditLog } from "@shared/schema";
+import { CHARITY_STATUS, VETTED_CHARITIES, type Charity, type InsertAuditLog } from "@shared/schema";
 import { isValidSolanaPublicKey } from "@shared/solana";
 import { normalizeXHandle, sameXHandle } from "@shared/x-handle";
 import { isCharityOnboarded } from "@shared/charities";
+import { toPublicCharity } from "@shared/public";
 
 /**
  * Charity onboarding routes:
@@ -11,6 +12,9 @@ import { isCharityOnboarded } from "@shared/charities";
  * - POST /api/admin/charities/:id/edit: admin corrects a charity's X handle or Solana wallet.
  * - GET /api/admin/charities/:id/duplicates and POST /api/admin/charities/:id/approve: approving an
  *   application that is the same organisation as a directory charity merges it into that record.
+ * - POST /api/admin/charities/:id/merge: merges an already-approved duplicate into another record.
+ * - GET /api/charities/:id: a merged record's id resolves to the record it was merged into.
+ * Every merge runs as one transaction (deps.mergeCharity runs applyMerge in a database transaction).
  */
 export interface CharityOnboardingDeps {
   isAdminAuthorized: (secret: string | undefined) => boolean;
@@ -21,7 +25,65 @@ export interface CharityOnboardingDeps {
   updateCharityStatus: (id: string, status: string, verifiedAt?: Date) => Promise<Charity | undefined>;
   createAuditLog: (log: InsertAuditLog) => Promise<unknown>;
   getMergedIntoId: (id: string) => Promise<string | undefined>;
+  getTokensForCharity: (id: string) => Promise<MergedToken[]>;
+  mergeCharity: (plan: MergePlan) => Promise<{ movedTokens: MergedToken[] }>;
   rateLimit: RequestHandler;
+}
+
+export interface MergedToken {
+  id: string;
+  mintAddress: string;
+}
+
+export interface MergePlan {
+  source: Charity;
+  target: Charity;
+  fields: Partial<Charity>;
+  reasons: DuplicateCharity["reasons"];
+  // Approval of a pending application also records the approval, in the same transaction
+  approval: boolean;
+}
+
+/** The writes of one merge. Storage implements these on a single database transaction. */
+export interface MergeOps {
+  updateCharity: (id: string, fields: Partial<Charity>) => Promise<unknown>;
+  tokensForCharity: (charityId: string) => Promise<MergedToken[]>;
+  // Changes only launched_tokens.charity_id: never a mint, fee split, recipient or claim record
+  repointTokens: (fromCharityId: string, toCharityId: string) => Promise<unknown>;
+  setStatus: (id: string, status: string) => Promise<unknown>;
+  audit: (log: InsertAuditLog) => Promise<unknown>;
+}
+
+export async function applyMerge(ops: MergeOps, plan: MergePlan): Promise<{ movedTokens: MergedToken[] }> {
+  const { source, target, fields } = plan;
+  if (Object.keys(fields).length) await ops.updateCharity(target.id, fields);
+  const movedTokens = await ops.tokensForCharity(source.id);
+  if (movedTokens.length) await ops.repointTokens(source.id, target.id);
+  // Hide the merged record so the organisation is listed once
+  await ops.setStatus(source.id, CHARITY_STATUS.MERGED);
+  await ops.audit({
+    action: "CHARITY_MERGED",
+    entityType: "charity",
+    entityId: source.id,
+    details: JSON.stringify({
+      name: source.name,
+      mergedInto: target.id,
+      mergedIntoName: target.name,
+      reasons: plan.reasons,
+      copied: Object.keys(fields),
+      tokensMoved: movedTokens.length,
+      tokens: movedTokens,
+    }),
+  });
+  if (plan.approval) {
+    await ops.audit({
+      action: "CHARITY_APPROVED",
+      entityType: "charity",
+      entityId: target.id,
+      details: JSON.stringify({ name: target.name, mergedFrom: source.id, walletAddress: fields.walletAddress ?? target.walletAddress }),
+    });
+  }
+  return { movedTokens };
 }
 
 export interface DuplicateCharity {
@@ -29,7 +91,32 @@ export interface DuplicateCharity {
   name: string;
   website: string | null;
   twitterHandle: string | null;
-  reasons: ("EIN" | "X handle" | "website domain")[];
+  reasons: ("EIN" | "X handle" | "website domain" | "name")[];
+  // A record from the seeded directory (the preferred merge target)
+  directory: boolean;
+  // What the target keeps unchanged, and what a merge would copy onto it
+  keeps: { twitterHandle: string | null; xHandleVerified: boolean; walletAddress: string | null; payoutMethod: string; onboarded: boolean };
+  willCopy: string[];
+}
+
+const DIRECTORY_IDS = new Set<string>(VETTED_CHARITIES.map((c) => c.id));
+const nameKey = (name: string | null | undefined) => (name ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const COPY_LABELS: [keyof Charity, string][] = [
+  ["email", "Official email"],
+  ["emailVerifiedAt", "Email verification"],
+  ["registrationNumber", "EIN"],
+  ["everyOrgVerified", "Every.org verification"],
+  ["twitterHandle", "X handle"],
+  ["xHandleVerified", "X confirmation"],
+  ["walletAddress", "Solana wallet"],
+  ["walletVerifiedAt", "Wallet verification"],
+  ["payoutMethod", "Payout method"],
+  ["submitterWallet", "Submitter wallet"],
+];
+
+export function describeCopy(fields: Partial<Charity>): string[] {
+  return COPY_LABELS.filter(([key]) => key in fields).map(([, label]) => label);
 }
 
 function websiteDomain(url: string | null | undefined): string | null {
@@ -44,7 +131,7 @@ function websiteDomain(url: string | null | undefined): string | null {
 
 const einDigits = (ein: string | null | undefined) => (ein ? ein.replace(/\D/g, "") : "");
 
-/** Approved directory charities that are the same organisation: same EIN, X handle or website domain. */
+/** Approved charities that are the same organisation: same EIN, X handle, website domain or name. */
 export function findDuplicateCharities(application: Charity, charities: Charity[]): DuplicateCharity[] {
   const ein = einDigits(application.registrationNumber);
   const domains = new Set([websiteDomain(application.website), websiteDomain(application.everyOrgWebsite)].filter(Boolean));
@@ -56,49 +143,83 @@ export function findDuplicateCharities(application: Charity, charities: Charity[
     if (sameXHandle(application.twitterHandle, c.twitterHandle)) reasons.push("X handle");
     const domain = websiteDomain(c.website);
     if (domain && domains.has(domain)) reasons.push("website domain");
+    if (nameKey(c.name) && nameKey(c.name) === nameKey(application.name)) reasons.push("name");
     if (reasons.length) {
-      duplicates.push({ id: c.id, name: c.name, website: c.website, twitterHandle: c.twitterHandle, reasons });
+      duplicates.push({
+        id: c.id,
+        name: c.name,
+        website: c.website,
+        twitterHandle: c.twitterHandle,
+        reasons,
+        directory: DIRECTORY_IDS.has(c.id),
+        keeps: {
+          twitterHandle: c.twitterHandle,
+          xHandleVerified: c.xHandleVerified === true,
+          walletAddress: c.walletAddress,
+          payoutMethod: c.payoutMethod,
+          onboarded: isCharityOnboarded(c),
+        },
+        willCopy: describeCopy(mergedFields(application, c)),
+      });
     }
   }
-  return duplicates;
+  // Directory records first: they are the default merge target
+  return duplicates.sort((a, b) => Number(b.directory) - Number(a.directory));
 }
 
 /**
- * The application's verified data, written onto the directory record that is kept. The directory
- * keeps its id, name, description, listing and logo, so existing links and coins keep working.
+ * What a merge copies from the merged-away record onto the record that is kept. The target keeps
+ * its id, name, listing and logo, and is never downgraded: a confirmed X handle, a wallet, the payout
+ * method and onboarded state are never overwritten. Only what the target lacks, or what improves it,
+ * is copied (official email and its verification, EIN, Every.org verification, an X confirmation).
  */
-export function mergedFields(application: Charity, target: Charity, now = new Date()): Partial<Charity> {
-  const fields: Partial<Charity> = {
-    status: CHARITY_STATUS.APPROVED,
-    verifiedAt: now,
-    payoutMethod: application.payoutMethod,
-    email: application.email ?? target.email,
-    emailVerifiedAt: application.emailVerifiedAt,
-    registrationNumber: application.registrationNumber ?? target.registrationNumber,
-    submitterWallet: application.submitterWallet ?? target.submitterWallet,
-  };
-  if (application.twitterHandle) {
-    fields.twitterHandle = application.twitterHandle;
-    // Never carry a confirmation over to a different handle
-    fields.xHandleVerified = application.xHandleVerified === true ||
-      (target.xHandleVerified === true && sameXHandle(application.twitterHandle, target.twitterHandle));
+export function mergedFields(source: Charity, target: Charity): Partial<Charity> {
+  const fields: Partial<Charity> = {};
+  const sameEmail = !!source.email && source.email.toLowerCase() === target.email?.toLowerCase();
+  if (!target.email && source.email) fields.email = source.email;
+  // A verification only counts for the address that was verified
+  if (!target.emailVerifiedAt && source.emailVerifiedAt && (fields.email || sameEmail)) {
+    fields.emailVerifiedAt = source.emailVerifiedAt;
   }
-  if (application.walletAddress) {
-    fields.walletAddress = application.walletAddress;
-    fields.walletVerifiedAt = application.walletVerifiedAt;
-  }
-  if (application.everyOrgVerified) {
+  if (!target.registrationNumber && source.registrationNumber) fields.registrationNumber = source.registrationNumber;
+  if (!target.submitterWallet && source.submitterWallet) fields.submitterWallet = source.submitterWallet;
+  if (source.everyOrgVerified && !target.everyOrgVerified) {
     Object.assign(fields, {
-      everyOrgId: application.everyOrgId,
-      everyOrgSlug: application.everyOrgSlug,
+      everyOrgId: source.everyOrgId,
+      everyOrgSlug: source.everyOrgSlug,
       everyOrgVerified: true,
-      everyOrgVerifiedAt: application.everyOrgVerifiedAt,
-      everyOrgName: application.everyOrgName,
-      everyOrgDescription: application.everyOrgDescription,
-      everyOrgWebsite: application.everyOrgWebsite,
-      everyOrgLogoUrl: application.everyOrgLogoUrl,
-      everyOrgIsDisbursable: application.everyOrgIsDisbursable,
+      everyOrgVerifiedAt: source.everyOrgVerifiedAt,
+      everyOrgName: source.everyOrgName,
+      everyOrgDescription: source.everyOrgDescription,
+      everyOrgWebsite: source.everyOrgWebsite,
+      everyOrgLogoUrl: source.everyOrgLogoUrl,
+      everyOrgIsDisbursable: source.everyOrgIsDisbursable,
     });
+  }
+
+  // X handle: a confirmed handle on the target is never replaced
+  const sourceHandle = normalizeXHandle(source.twitterHandle);
+  if (sourceHandle.ok && target.xHandleVerified !== true) {
+    if (source.xHandleVerified === true) {
+      fields.twitterHandle = sourceHandle.handle;
+      fields.xHandleVerified = true;
+    } else if (!target.twitterHandle) {
+      fields.twitterHandle = sourceHandle.handle;
+      fields.xHandleVerified = false;
+    }
+  }
+  // Wallet: only when the target has none
+  if (!target.walletAddress && isValidSolanaPublicKey(source.walletAddress)) {
+    fields.walletAddress = source.walletAddress;
+    fields.walletVerifiedAt = source.walletVerifiedAt;
+  }
+  // Payout method: only for a target that isn't onboarded yet, and only to a method the merged data supports
+  if (!isCharityOnboarded(target) && source.payoutMethod !== target.payoutMethod) {
+    const after = { ...target, ...fields };
+    const supported = source.payoutMethod === "twitter"
+      ? !!after.twitterHandle && after.xHandleVerified === true
+      : !!after.walletAddress;
+    if (supported) fields.payoutMethod = source.payoutMethod;
   }
   return fields;
 }
@@ -106,12 +227,14 @@ export function mergedFields(application: Charity, target: Charity, now = new Da
 /**
  * What the seed may update on an existing directory record at startup. Once a charity has claimed
  * its listing (verified email through an application) or confirmed its X handle, the seed no
- * longer overwrites its handle or payout method.
+ * longer overwrites its handle or payout method. A merged record is never touched.
  */
 export function seedUpdateFor(
-  existing: Pick<Charity, "emailVerifiedAt" | "xHandleVerified">,
+  existing: Pick<Charity, "emailVerifiedAt" | "xHandleVerified" | "status">,
   seed: { twitterHandle: string | null; payoutMethod: string; countryCode: string; countryName: string },
 ): Partial<Charity> {
+  // A merged record is left exactly as it is, so a restart never revives it
+  if (existing.status === CHARITY_STATUS.MERGED) return {};
   const country = { countryCode: seed.countryCode, countryName: seed.countryName };
   if (existing.emailVerifiedAt || existing.xHandleVerified) return country;
   return { twitterHandle: seed.twitterHandle, payoutMethod: seed.payoutMethod, ...country };
@@ -260,10 +383,52 @@ export function registerCharityOnboardingRoutes(app: Express, deps: CharityOnboa
       if (!charity) {
         return res.status(404).json({ error: "Charity not found" });
       }
-      res.json({ duplicates: findDuplicateCharities(charity, await deps.getCharities()) });
+      const tokens = await deps.getTokensForCharity(charity.id);
+      res.json({
+        duplicates: findDuplicateCharities(charity, await deps.getCharities()),
+        tokensToMove: tokens.length,
+        tokens,
+      });
     } catch (error) {
       console.error("Charity duplicates error:", error);
       res.status(500).json({ error: "Failed to check for duplicates" });
+    }
+  });
+
+  // Merge an already-approved duplicate into another approved record (admin only)
+  app.post("/api/admin/charities/:id/merge", adminOnly, async (req, res) => {
+    try {
+      const source = await deps.getCharityById(req.params.id);
+      if (!source) {
+        return res.status(404).json({ error: "Charity not found" });
+      }
+      if (source.status !== CHARITY_STATUS.APPROVED) {
+        return res.status(400).json({ error: "Only approved charities are merged here. A pending application is merged when you approve it." });
+      }
+      const { mergeIntoId } = req.body ?? {};
+      if (!mergeIntoId) {
+        return res.status(400).json({ error: "Choose the record to merge into (mergeIntoId)" });
+      }
+      const duplicates = findDuplicateCharities(source, await deps.getCharities());
+      const match = duplicates.find((d) => d.id === mergeIntoId);
+      const target = match && await deps.getCharityById(mergeIntoId);
+      if (!match || !target) {
+        return res.status(400).json({ error: "mergeIntoId is not one of this charity's duplicates", duplicates });
+      }
+
+      const fields = mergedFields(source, target);
+      const { movedTokens } = await deps.mergeCharity({ source, target, fields, reasons: match.reasons, approval: false });
+      res.json({
+        success: true,
+        message: `Merged ${source.name} into ${target.name}`,
+        charityId: target.id,
+        mergedInto: target.id,
+        copied: describeCopy(fields),
+        tokensMoved: movedTokens.length,
+      });
+    } catch (error) {
+      console.error("Charity merge error:", error);
+      res.status(500).json({ error: "Failed to merge charity. Nothing was changed." });
     }
   });
 
@@ -300,26 +465,12 @@ export function registerCharityOnboardingRoutes(app: Express, deps: CharityOnboa
         }
 
         const fields = mergedFields(charity, target);
-        await deps.updateCharityFields(target.id, fields);
-        // Hide the application so the organisation is listed once
-        await deps.updateCharityStatus(charity.id, CHARITY_STATUS.MERGED);
-        await deps.createAuditLog({
-          action: "CHARITY_MERGED",
-          entityType: "charity",
-          entityId: charity.id,
-          details: JSON.stringify({
-            name: charity.name,
-            mergedInto: target.id,
-            mergedIntoName: target.name,
-            reasons: duplicates.find((d) => d.id === target.id)?.reasons,
-            copied: Object.keys(fields),
-          }),
-        });
-        await deps.createAuditLog({
-          action: "CHARITY_APPROVED",
-          entityType: "charity",
-          entityId: target.id,
-          details: JSON.stringify({ name: target.name, mergedFrom: charity.id, walletAddress: fields.walletAddress ?? target.walletAddress }),
+        await deps.mergeCharity({
+          source: charity,
+          target,
+          fields,
+          reasons: duplicates.find((d) => d.id === target.id)?.reasons ?? [],
+          approval: true,
         });
         return res.json({
           success: true,
@@ -352,6 +503,25 @@ export function registerCharityOnboardingRoutes(app: Express, deps: CharityOnboa
     } catch (error) {
       console.error("Charity approval error:", error);
       res.status(500).json({ error: "Failed to approve charity" });
+    }
+  });
+
+  // Public charity by id. Only approved charities are public; a merged record's id (old links)
+  // resolves to the record it was merged into
+  app.get("/api/charities/:id", async (req, res) => {
+    try {
+      let charity = await deps.getCharityById(req.params.id);
+      if (charity?.status === CHARITY_STATUS.MERGED) {
+        const mergedInto = await deps.getMergedIntoId(charity.id);
+        charity = mergedInto ? await deps.getCharityById(mergedInto) : undefined;
+      }
+      if (!charity || charity.status !== CHARITY_STATUS.APPROVED) {
+        return res.status(404).json({ error: "Charity not found" });
+      }
+      res.json(toPublicCharity(charity));
+    } catch (error) {
+      console.error("Get charity error:", error);
+      res.status(500).json({ error: "Failed to fetch charity" });
     }
   });
 }
