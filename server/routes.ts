@@ -23,7 +23,9 @@ import { registerTestLaunchRoute } from "./test-launch";
 import { registerTxCheckRoute } from "./launch-tx-check";
 import { seedPublicCharities } from "./charity-fallback";
 import { registerRetiredCharityEmailRoutes } from "./retired-routes";
+import { registerCharityOnboardingRoutes } from "./charity-onboarding";
 import { isCharityOnboarded } from "@shared/charities";
+import { normalizeXHandle } from "@shared/x-handle";
 import { toPublicBuyback, toPublicCharity, toPublicToken } from "@shared/public";
 import { z } from "zod";
 import { randomUUID, randomBytes, timingSafeEqual } from "crypto";
@@ -37,6 +39,7 @@ import * as buybackService from "./buyback-service";
 import { sendCharityApprovalEmail, generateApprovalLink, sendCharityVerificationEmail } from "./email-service";
 import {
   EMAIL_NOT_SENT_MESSAGE,
+  confirmXLink,
   isEmailVerificationTokenExpired,
   issueEmailVerification,
   registerResendVerificationRoute,
@@ -639,6 +642,7 @@ export async function registerRoutes(
           charityName: charity.name,
           charityEmail: validated.email,
           verificationLink: link,
+          confirmXLink: charity.payoutMethod === "twitter" ? confirmXLink(charity.id) : undefined,
         }),
       });
 
@@ -689,6 +693,7 @@ export async function registerRoutes(
       charityName: to.name,
       charityEmail: to.email,
       verificationLink: link,
+      confirmXLink: to.payoutMethod === "twitter" ? confirmXLink(to.id) : undefined,
     }),
     rateLimit: rateLimitMiddleware(3),
   });
@@ -844,6 +849,11 @@ export async function registerRoutes(
         emailVerified: !!charity.emailVerifiedAt,
         walletVerified: !!charity.walletVerifiedAt,
         approved: charity.status === CHARITY_STATUS.APPROVED,
+        payoutMethod: charity.payoutMethod,
+        twitterHandle: charity.twitterHandle,
+        xHandleVerified: charity.xHandleVerified === true,
+        onboarded: charity.status === CHARITY_STATUS.APPROVED && isCharityOnboarded(charity),
+        mergedInto: charity.status === CHARITY_STATUS.MERGED ? await storage.getMergedIntoId(charity.id) : undefined,
       });
     } catch (error) {
       console.error("Get charity status error:", error);
@@ -887,63 +897,17 @@ export async function registerRoutes(
     }
   });
 
-  // Approve a charity (admin only)
-  app.post("/api/admin/charities/:id/approve", async (req, res) => {
-    try {
-      const adminSecret = req.headers["x-admin-secret"] as string;
-      if (!isAdminAuthorized(adminSecret)) {
-        return res.status(401).json({ error: "Unauthorized" });
-      }
-
-      const charity = await storage.getCharityById(req.params.id);
-      if (!charity) {
-        return res.status(404).json({ error: "Charity not found" });
-      }
-
-      // Ensure email verification is complete
-      if (!charity.emailVerifiedAt) {
-        return res.status(400).json({
-          error: "Charity must complete email verification before approval",
-          emailVerified: !!charity.emailVerifiedAt,
-        });
-      }
-      
-      // For wallet payout method, also require wallet verification
-      // For X account payout method, wallet verification is not required
-      const payoutMethod = (charity.payoutMethod as "wallet" | "twitter") || "wallet";
-      if (payoutMethod === "wallet" && !charity.walletVerifiedAt) {
-        return res.status(400).json({
-          error: "Charity must complete wallet verification before approval",
-          emailVerified: !!charity.emailVerifiedAt,
-          walletVerified: !!charity.walletVerifiedAt,
-        });
-      }
-      
-      // For X account payout, verify they have a valid twitter handle
-      if (payoutMethod === "twitter" && !charity.twitterHandle) {
-        return res.status(400).json({
-          error: "Charity must have an X account handle configured for X payout method",
-        });
-      }
-
-      await storage.updateCharityStatus(charity.id, CHARITY_STATUS.APPROVED, new Date());
-
-      await storage.createAuditLog({
-        action: "CHARITY_APPROVED",
-        entityType: "charity",
-        entityId: charity.id,
-        details: JSON.stringify({ name: charity.name, walletAddress: charity.walletAddress }),
-      });
-
-      res.json({
-        success: true,
-        message: "Charity approved successfully",
-        charityId: charity.id,
-      });
-    } catch (error) {
-      console.error("Charity approval error:", error);
-      res.status(500).json({ error: "Failed to approve charity" });
-    }
+  // Confirm X handle, admin edit, and approval (merging into an existing directory charity)
+  registerCharityOnboardingRoutes(app, {
+    isAdminAuthorized,
+    getCharityById: (id) => storage.getCharityById(id),
+    getCharities: () => storage.getCharities(),
+    updateCharityXHandle: (id, handle, verified) => storage.updateCharityXHandle(id, handle, verified),
+    updateCharityFields: (id, fields) => storage.updateCharityFields(id, fields),
+    updateCharityStatus: (id, status, verifiedAt) => storage.updateCharityStatus(id, status, verifiedAt),
+    createAuditLog: (log) => storage.createAuditLog(log),
+    getMergedIntoId: (id) => storage.getMergedIntoId(id),
+    rateLimit: rateLimitMiddleware(10),
   });
 
   // Deny a charity (admin only)
@@ -2674,11 +2638,18 @@ export async function registerRoutes(
 
       let updated = 0;
       let notFound = 0;
+      const invalid: string[] = [];
 
-      for (const [charityId, handle] of Object.entries(verifiedHandles)) {
+      for (const [charityId, entry] of Object.entries(verifiedHandles)) {
+        // Only real X usernames are saved; invalid entries in the list are skipped and reported
+        const handle = normalizeXHandle(entry);
+        if (!handle.ok) {
+          invalid.push(`${charityId}: ${entry}`);
+          continue;
+        }
         const charity = await storage.getCharityById(charityId);
         if (charity) {
-          await storage.updateCharityXHandle(charityId, handle, true);
+          await storage.updateCharityXHandle(charityId, handle.handle, true);
           updated++;
         } else {
           notFound++;
@@ -2690,6 +2661,7 @@ export async function registerRoutes(
         message: `Synced ${updated} verified charity X handles`,
         updated,
         notFound,
+        invalid,
       });
     } catch (error) {
       console.error("Sync handles error:", error);

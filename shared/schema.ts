@@ -4,6 +4,7 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations } from "drizzle-orm";
 import { FYI_CHARITY_WALLET, isValidSolanaPublicKey } from "./solana";
+import { normalizeXHandle } from "./x-handle";
 
 // Export auth models (sessions and users tables)
 export * from "./models/auth";
@@ -16,6 +17,7 @@ export const CHARITY_STATUS = {
   WALLET_VERIFIED: "wallet_verified", // Wallet ownership confirmed (both email + wallet done)
   APPROVED: "verified",         // Admin approved, ready to use
   DENIED: "denied",             // Rejected
+  MERGED: "merged",             // Application merged into an existing directory charity (hidden)
 } as const;
 
 // Impact categories for charity selection
@@ -3869,6 +3871,7 @@ export const VETTED_CHARITIES = [
 export const DEFAULT_CHARITY = VETTED_CHARITIES[0];
 
 // Charity application validation schema
+// The X handle is checked only for X payout, and saved normalized (normalizeXHandle)
 export const charityApplicationSchema = z.object({
   name: z.string().min(2, "Charity name must be at least 2 characters").max(100),
   description: z.string().min(10, "Please provide a brief description").max(500),
@@ -3876,20 +3879,21 @@ export const charityApplicationSchema = z.object({
   website: z.string().url("Please provide a valid website URL"),
   email: z.string().email("Please provide a valid official email address"),
   walletAddress: z.string().refine(isValidSolanaPublicKey, "Please provide a valid Solana wallet address").optional(),
-  twitterHandle: z.string().min(1, "Please provide your X account handle").max(50).optional(),
+  twitterHandle: z.string().max(100).optional(),
   payoutMethod: z.enum(["wallet", "twitter"]).default("wallet"),
   registrationNumber: z.string().optional(),
-}).refine(
-  (data) => {
-    // Must have either wallet address or twitter handle based on payout method
-    if (data.payoutMethod === "wallet") {
-      return data.walletAddress && data.walletAddress.length >= 32;
-    } else if (data.payoutMethod === "twitter") {
-      return data.twitterHandle && data.twitterHandle.length >= 1;
-    }
-    return false;
-  },
-  {
-    message: "Please provide a valid Solana wallet address or X account handle based on your payout method",
+}).superRefine((data, ctx) => {
+  // Must have either wallet address or X handle based on payout method
+  if (data.payoutMethod === "wallet" && !data.walletAddress) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["walletAddress"], message: "Please provide a valid Solana wallet address" });
   }
-);
+  if (data.payoutMethod === "twitter") {
+    const handle = normalizeXHandle(data.twitterHandle);
+    if (!handle.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["twitterHandle"], message: handle.error });
+    }
+  }
+}).transform((data) => {
+  const handle = normalizeXHandle(data.twitterHandle);
+  return { ...data, twitterHandle: data.payoutMethod === "twitter" && handle.ok ? handle.handle : undefined };
+});

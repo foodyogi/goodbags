@@ -183,6 +183,8 @@ interface CharityVerificationEmailData {
   charityName: string;
   charityEmail: string;
   verificationLink: string;
+  // X payout only: where the charity confirms its X account (/charities/:id/confirm-x)
+  confirmXLink?: string;
 }
 
 /**
@@ -206,14 +208,14 @@ export async function sendCharityVerificationEmail(
       html: `<p>Hello ${escapeHtml(data.charityName)},</p>
 <p>Someone applied to register ${escapeHtml(data.charityName)} on GoodBags with this email address. To confirm it belongs to your organization, open this link within 24 hours:</p>
 <p><a href="${data.verificationLink}">Verify this email address</a></p>
-<p>If you didn't apply, you can ignore this email.</p>
+${data.confirmXLink ? `<p>Your organization will be paid through its X account. Confirm your X account by signing in with it here: <a href="${data.confirmXLink}">Confirm your X account</a></p>\n` : ""}<p>If you didn't apply, you can ignore this email.</p>
 <p>GoodBags, <a href="https://goodbags.tech">goodbags.tech</a></p>`,
       text: `Hello ${data.charityName},
 
 Someone applied to register ${data.charityName} on GoodBags with this email address. To confirm it belongs to your organization, open this link within 24 hours:
 
 ${data.verificationLink}
-
+${data.confirmXLink ? `\nYour organization will be paid through its X account. Confirm your X account by signing in with it here:\n\n${data.confirmXLink}\n` : ""}
 If you didn't apply, you can ignore this email.
 
 GoodBags, goodbags.tech`,

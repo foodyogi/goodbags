@@ -21,6 +21,11 @@ export function isEmailVerificationTokenExpired(token: string, now = Date.now())
   return !match || Number(match[1]) <= now;
 }
 
+export function confirmXLink(charityId: string): string {
+  const baseUrl = process.env.APP_URL || "https://goodbags.tech";
+  return `${baseUrl}/charities/${encodeURIComponent(charityId)}/confirm-x`;
+}
+
 export function emailVerificationLink(token: string): string {
   const baseUrl = process.env.APP_URL || "https://goodbags.tech";
   return `${baseUrl}/verify/email/${encodeURIComponent(token)}`;
@@ -59,9 +64,9 @@ export const EMAIL_NOT_SENT_MESSAGE =
   "Your application is saved, but we couldn't send the verification email right now. Please use \"Resend verification email\" in a few minutes.";
 
 export interface ResendRouteDeps {
-  getCharity: (id: string) => Promise<{ id: string; name: string; email: string | null; emailVerifiedAt: Date | null } | undefined>;
+  getCharity: (id: string) => Promise<{ id: string; name: string; email: string | null; emailVerifiedAt: Date | null; payoutMethod?: string } | undefined>;
   saveToken: (charityId: string, token: string) => Promise<unknown>;
-  sendEmail: (to: { name: string; email: string }, link: string) => Promise<SendResult>;
+  sendEmail: (to: { id: string; name: string; email: string; payoutMethod?: string }, link: string) => Promise<SendResult>;
   rateLimit: (req: Request, res: Response, next: () => void) => void;
 }
 
@@ -90,7 +95,7 @@ export function registerResendVerificationRoute(app: Express, deps: ResendRouteD
       const email = charity.email;
       const { emailSent } = await issueEmailVerification({
         saveToken: (token) => deps.saveToken(charity.id, token),
-        sendEmail: (link) => deps.sendEmail({ name: charity.name, email }, link),
+        sendEmail: (link) => deps.sendEmail({ id: charity.id, name: charity.name, email, payoutMethod: charity.payoutMethod }, link),
       });
       if (!emailSent) {
         return res.status(503).json({ success: false, emailSent, error: "We couldn't send the email right now. Please try again in a few minutes." });

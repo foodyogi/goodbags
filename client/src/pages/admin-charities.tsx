@@ -7,6 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { 
   Shield, 
   Building2, 
@@ -20,11 +22,25 @@ import {
   Globe,
   Twitter,
   AlertTriangle,
-  Coins
+  Coins,
+  Pencil
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { type Charity, CHARITY_STATUS } from "@shared/schema";
+import type { PublicCharity } from "@shared/public";
+import { normalizeXHandle } from "@shared/x-handle";
+import { isValidSolanaPublicKey } from "@shared/solana";
+
+interface DuplicateCharity {
+  id: string;
+  name: string;
+  website: string | null;
+  twitterHandle: string | null;
+  reasons: string[];
+}
+
+type EditableCharity = Pick<Charity, "id" | "name" | "twitterHandle" | "walletAddress" | "xHandleVerified">;
 
 interface PendingCharitiesResponse {
   pending: Charity[];
@@ -54,6 +70,8 @@ interface AnomalyTokensResponse {
 export default function AdminCharities() {
   const [adminSecret, setAdminSecret] = useState("");
   const [isAuthorized, setIsAuthorized] = useState(false);
+  const [editing, setEditing] = useState<EditableCharity | null>(null);
+  const [merging, setMerging] = useState<{ charity: Charity; duplicates: DuplicateCharity[] } | null>(null);
   const { toast } = useToast();
 
   const { data, isLoading, error, refetch } = useQuery<PendingCharitiesResponse>({
@@ -97,22 +115,30 @@ export default function AdminCharities() {
     enabled: isAuthorized && adminSecret.length > 0,
   });
 
+  // Approved charities, for editing (the public directory list)
+  const { data: approvedCharities } = useQuery<PublicCharity[]>({
+    queryKey: ["/api/charities"],
+    enabled: isAuthorized,
+  });
+
   const approveMutation = useMutation({
-    mutationFn: async (charityId: string) => {
+    mutationFn: async ({ charityId, mergeIntoId, keepSeparate }: { charityId: string; mergeIntoId?: string; keepSeparate?: boolean }) => {
       const res = await fetch(`/api/admin/charities/${charityId}/approve`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-admin-secret": adminSecret,
         },
+        body: JSON.stringify({ mergeIntoId, keepSeparate }),
       });
       return res.json();
     },
     onSuccess: (data) => {
       if (data.success) {
+        setMerging(null);
         toast({
-          title: "Charity Approved",
-          description: "The charity is now active and available for token creators.",
+          title: data.mergedInto ? "Charity Merged and Approved" : "Charity Approved",
+          description: data.mergedInto ? data.message : "The charity is now active and available for token creators.",
         });
         refetch();
         queryClient.invalidateQueries({ queryKey: ["/api/charities"] });
@@ -154,6 +180,22 @@ export default function AdminCharities() {
       }
     },
   });
+
+  // Show the admin which directory record an approval would merge into before confirming
+  const handleApprove = async (charity: Charity) => {
+    try {
+      const res = await fetch(`/api/admin/charities/${charity.id}/duplicates`, { headers: { "x-admin-secret": adminSecret } });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Failed to check for duplicates");
+      if (body.duplicates?.length) {
+        setMerging({ charity, duplicates: body.duplicates });
+      } else {
+        approveMutation.mutate({ charityId: charity.id });
+      }
+    } catch (err) {
+      toast({ title: "Approval Failed", description: err instanceof Error ? err.message : "Something went wrong.", variant: "destructive" });
+    }
+  };
 
   const handleLogin = () => {
     refetch();
@@ -239,6 +281,9 @@ export default function AdminCharities() {
           <TabsTrigger value="pending" data-testid="tab-pending">
             Pending Verification ({data?.pending?.length || 0})
           </TabsTrigger>
+          <TabsTrigger value="approved" data-testid="tab-approved">
+            Approved ({approvedCharities?.length || 0})
+          </TabsTrigger>
           <TabsTrigger value="anomalies" data-testid="tab-anomalies">
             <span className="flex items-center gap-1">
               {(anomalyData?.count || 0) > 0 && <AlertTriangle className="h-3 w-3 text-yellow-500" />}
@@ -272,8 +317,9 @@ export default function AdminCharities() {
                       <CharityCard
                         key={charity.id}
                         charity={charity}
-                        onApprove={() => approveMutation.mutate(charity.id)}
+                        onApprove={() => handleApprove(charity)}
                         onDeny={(reason) => denyMutation.mutate({ charityId: charity.id, reason })}
+                        onEdit={() => setEditing(charity)}
                         isApproving={approveMutation.isPending}
                         isDenying={denyMutation.isPending}
                         getStatusBadge={getStatusBadge}
@@ -312,9 +358,52 @@ export default function AdminCharities() {
                         key={charity.id}
                         charity={charity}
                         onDeny={(reason) => denyMutation.mutate({ charityId: charity.id, reason })}
+                        onEdit={() => setEditing(charity)}
                         isDenying={denyMutation.isPending}
                         getStatusBadge={getStatusBadge}
                       />
+                    ))}
+                  </div>
+                </ScrollArea>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="approved">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-green-500" />
+                Approved Charities
+              </CardTitle>
+              <CardDescription>
+                Correct a charity's X handle or Solana wallet. Changing the X handle clears its X confirmation until the charity confirms the new handle.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {!approvedCharities?.length ? (
+                <div className="text-center py-8 text-muted-foreground">No approved charities</div>
+              ) : (
+                <ScrollArea className="h-[400px]">
+                  <div className="space-y-2">
+                    {approvedCharities.map((charity) => (
+                      <div key={charity.id} className="flex items-center justify-between gap-4 rounded-lg border p-3" data-testid={`approved-charity-${charity.id}`}>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium">{charity.name}</span>
+                            <Badge variant={charity.onboarded ? "default" : "secondary"}>{charity.onboarded ? "Onboarded" : "Not onboarded"}</Badge>
+                          </div>
+                          <div className="text-xs text-muted-foreground flex flex-wrap gap-3">
+                            <span>{charity.id}</span>
+                            {charity.twitterHandle && <span>@{charity.twitterHandle} ({charity.xHandleVerified ? "confirmed" : "not confirmed"})</span>}
+                            {charity.walletAddress && <code className="break-all">{charity.walletAddress}</code>}
+                          </div>
+                        </div>
+                        <Button size="sm" variant="outline" onClick={() => setEditing(charity)} data-testid={`button-edit-${charity.id}`}>
+                          <Pencil className="h-3 w-3 mr-1" /> Edit
+                        </Button>
+                      </div>
                     ))}
                   </div>
                 </ScrollArea>
@@ -399,7 +488,150 @@ export default function AdminCharities() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {editing && (
+        <EditCharityDialog
+          charity={editing}
+          adminSecret={adminSecret}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            refetch();
+            queryClient.invalidateQueries({ queryKey: ["/api/charities"] });
+          }}
+        />
+      )}
+
+      <Dialog open={!!merging} onOpenChange={(open) => !open && setMerging(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Already in the directory</DialogTitle>
+            <DialogDescription>
+              {merging?.charity.name} matches an existing directory charity. Approving merges the application into that record:
+              its verified email, EIN verification, X handle and confirmation, wallet and payout method are copied over, the
+              directory id is kept so existing links and coins keep working, and the application is hidden.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            {merging?.duplicates.map((d) => (
+              <div key={d.id} className="rounded-lg border p-3 space-y-2" data-testid={`merge-target-${d.id}`}>
+                <div className="font-medium">{d.name}</div>
+                <div className="text-xs text-muted-foreground space-y-0.5">
+                  <div>Record id: <code>{d.id}</code></div>
+                  {d.website && <div>Website: {d.website}</div>}
+                  {d.twitterHandle && <div>X: @{d.twitterHandle}</div>}
+                  <div>Same {d.reasons.join(", ")}</div>
+                </div>
+                <Button
+                  size="sm"
+                  className="w-full"
+                  disabled={approveMutation.isPending}
+                  onClick={() => merging && approveMutation.mutate({ charityId: merging.charity.id, mergeIntoId: d.id })}
+                  data-testid={`button-merge-into-${d.id}`}
+                >
+                  Merge into {d.name} and approve
+                </Button>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={approveMutation.isPending}
+              onClick={() => merging && approveMutation.mutate({ charityId: merging.charity.id, keepSeparate: true })}
+              data-testid="button-approve-separately"
+            >
+              Different organisation: approve separately
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
+  );
+}
+
+function EditCharityDialog({ charity, adminSecret, onClose, onSaved }: {
+  charity: EditableCharity;
+  adminSecret: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { toast } = useToast();
+  const [handle, setHandle] = useState(charity.twitterHandle ?? "");
+  const [wallet, setWallet] = useState(charity.walletAddress ?? "");
+  const [saving, setSaving] = useState(false);
+
+  const handleChanged = handle.trim() !== (charity.twitterHandle ?? "");
+  const walletChanged = wallet.trim() !== (charity.walletAddress ?? "");
+  const handleCheck = handleChanged ? normalizeXHandle(handle) : null;
+  const handleError = handleCheck && !handleCheck.ok ? handleCheck.error : null;
+  const walletError = walletChanged && !isValidSolanaPublicKey(wallet.trim()) ? "That isn't a valid Solana wallet address" : null;
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/charities/${charity.id}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-secret": adminSecret },
+        body: JSON.stringify({
+          ...(handleChanged ? { twitterHandle: handle } : {}),
+          ...(walletChanged ? { walletAddress: wallet.trim() } : {}),
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Failed to update charity");
+      toast({
+        title: "Charity Updated",
+        description: body.twitterHandle && !body.xHandleVerified
+          ? `X handle @${body.twitterHandle} is not confirmed yet. Send the charity its confirm link.`
+          : "Changes saved.",
+      });
+      onSaved();
+    } catch (err) {
+      toast({ title: "Update Failed", description: err instanceof Error ? err.message : "Something went wrong.", variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit {charity.name}</DialogTitle>
+          <DialogDescription>
+            Changing the X handle clears its X confirmation: the charity confirms the new handle by signing in with it.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="edit-x-handle">X handle</Label>
+            <Input id="edit-x-handle" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="julianasfarm" data-testid="input-edit-x-handle" />
+            {handleError ? (
+              <p className="text-sm text-destructive">{handleError}</p>
+            ) : handleCheck?.ok ? (
+              <p className="text-xs text-muted-foreground">Will be saved as @{handleCheck.handle}</p>
+            ) : null}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-wallet">Solana wallet</Label>
+            <Input id="edit-wallet" value={wallet} onChange={(e) => setWallet(e.target.value)} placeholder="Solana public key" data-testid="input-edit-wallet" />
+            {walletError && <p className="text-sm text-destructive">{walletError}</p>}
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button
+            onClick={save}
+            disabled={saving || (!handleChanged && !walletChanged) || !!handleError || !!walletError || (handleChanged && !handle.trim())}
+            data-testid="button-save-charity"
+          >
+            {saving ? "Saving..." : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -407,12 +639,13 @@ interface CharityCardProps {
   charity: Charity;
   onApprove?: () => void;
   onDeny?: (reason?: string) => void;
+  onEdit?: () => void;
   isApproving?: boolean;
   isDenying?: boolean;
   getStatusBadge: (charity: Charity) => JSX.Element;
 }
 
-function CharityCard({ charity, onApprove, onDeny, isApproving, isDenying, getStatusBadge }: CharityCardProps) {
+function CharityCard({ charity, onApprove, onDeny, onEdit, isApproving, isDenying, getStatusBadge }: CharityCardProps) {
   return (
     <div className="rounded-lg border p-4" data-testid={`charity-card-${charity.id}`}>
       <div className="flex items-start justify-between gap-4">
@@ -465,6 +698,12 @@ function CharityCard({ charity, onApprove, onDeny, isApproving, isDenying, getSt
                 X Account Payout
               </Badge>
             )}
+            {charity.payoutMethod === "twitter" && (
+              <span className="flex items-center gap-1" data-testid={`text-x-confirmed-${charity.id}`}>
+                <Twitter className={`h-3 w-3 ${charity.xHandleVerified ? 'text-green-500' : 'text-muted-foreground'}`} />
+                X: {charity.xHandleVerified ? 'Confirmed' : 'Not confirmed'}
+              </span>
+            )}
           </div>
 
           {charity.walletAddress && charity.payoutMethod !== "twitter" && (
@@ -487,6 +726,11 @@ function CharityCard({ charity, onApprove, onDeny, isApproving, isDenying, getSt
               <span className="text-xs text-muted-foreground">(verify this account is legitimate)</span>
             </a>
           )}
+          {charity.payoutMethod === "twitter" && !charity.xHandleVerified && (
+            <p className="text-xs text-muted-foreground">
+              Confirm link for the charity: <code className="break-all">{`${window.location.origin}/charities/${charity.id}/confirm-x`}</code>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -498,6 +742,11 @@ function CharityCard({ charity, onApprove, onDeny, isApproving, isDenying, getSt
               data-testid={`button-approve-${charity.id}`}
             >
               {isApproving ? "Approving..." : "Approve"}
+            </Button>
+          )}
+          {onEdit && (
+            <Button size="sm" variant="outline" onClick={onEdit} data-testid={`button-edit-${charity.id}`}>
+              <Pencil className="h-3 w-3 mr-1" /> Edit
             </Button>
           )}
           {onDeny && (

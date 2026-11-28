@@ -39,6 +39,7 @@ import WidgetTicker from "@/pages/widget-ticker";
 import TokenDetailPage from "@/pages/token-detail";
 import CharityPortal from "@/pages/charity-portal";
 import VerifyEmailPage from "@/pages/verify-email";
+import CharityConfirmX from "@/pages/charity-confirm-x";
 import NotFound from "@/pages/not-found";
 
 function MainRouter() {
@@ -52,6 +53,7 @@ function MainRouter() {
       <Route path="/impact" component={ImpactPage} />
       <Route path="/charities" component={CharitiesPage} />
       <Route path="/charities/apply" component={CharityApply} />
+      <Route path="/charities/:id/confirm-x" component={CharityConfirmX} />
       <Route path="/verify/email/:token" component={VerifyEmailPage} />
       <Route path="/buyback" component={BuybackPage} />
       <Route path="/how-it-works" component={HowItWorksPage} />

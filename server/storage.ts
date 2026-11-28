@@ -20,6 +20,7 @@ import {
 import { db } from "./db";
 import { eq, desc, sql, and, inArray } from "drizzle-orm";
 import { isValidSolanaPublicKey, isValidTxSignature, verifiedDonationTotals } from "@shared/solana";
+import { seedUpdateFor } from "./charity-onboarding";
 
 export interface IStorage {
   // Charity methods
@@ -48,6 +49,8 @@ export interface IStorage {
     registrationNumber: string;
   }): Promise<Charity | undefined>;
   updateCharityXHandle(id: string, twitterHandle: string, verified: boolean): Promise<Charity | undefined>;
+  updateCharityFields(id: string, fields: Partial<Charity>): Promise<Charity | undefined>;
+  getMergedIntoId(id: string): Promise<string | undefined>;
   getDefaultCharity(): Promise<Charity | undefined>;
   seedDefaultCharities(): Promise<void>;
   
@@ -279,6 +282,32 @@ export class DatabaseStorage implements IStorage {
     return updated || undefined;
   }
 
+  // Admin edits and approval merges (server/charity-onboarding.ts); never changes the id
+  async updateCharityFields(id: string, fields: Partial<Charity>): Promise<Charity | undefined> {
+    const { id: _id, createdAt: _createdAt, ...rest } = fields;
+    const [updated] = await db
+      .update(charities)
+      .set({ ...rest, updatedAt: new Date() })
+      .where(eq(charities.id, id))
+      .returning();
+    return updated || undefined;
+  }
+
+  // The directory charity a merged application was merged into (from its CHARITY_MERGED audit entry)
+  async getMergedIntoId(id: string): Promise<string | undefined> {
+    const [log] = await db
+      .select({ details: auditLogs.details })
+      .from(auditLogs)
+      .where(and(eq(auditLogs.action, "CHARITY_MERGED"), eq(auditLogs.entityId, id)))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(1);
+    try {
+      return log?.details ? JSON.parse(log.details).mergedInto : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async getDefaultCharity(): Promise<Charity | undefined> {
     const [charity] = await db
       .select()
@@ -309,13 +338,11 @@ export class DatabaseStorage implements IStorage {
           isFeatured: i < 10, // First 10 are featured
         });
       } else {
-        // Update existing charity with Twitter handle, payout method, and country info
+        // Update existing charity with Twitter handle, payout method, and country info,
+        // without overwriting a charity that has claimed its listing (seedUpdateFor)
         await db.update(charities)
           .set({
-            twitterHandle: charity.twitterHandle,
-            payoutMethod: charity.payoutMethod,
-            countryCode: charity.countryCode,
-            countryName: charity.countryName,
+            ...seedUpdateFor(existing, charity),
             updatedAt: new Date(),
           })
           .where(eq(charities.id, charity.id));

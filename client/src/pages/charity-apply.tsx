@@ -29,6 +29,13 @@ const STEPS = [
   { id: 4, label: "Setup Wallet", icon: Wallet },
   { id: 5, label: "Review", icon: Shield },
 ];
+// X payout: step 4 confirms the X account instead of the wallet
+const X_STEP = { id: 4, label: "Confirm X", icon: Twitter };
+
+interface ApplicationStatus {
+  twitterHandle: string | null;
+  xHandleVerified: boolean;
+}
 
 interface EveryOrgData {
   everyOrgId: string;
@@ -91,6 +98,19 @@ export default function CharityApply() {
 
   // Watch payout method for conditional rendering
   const payoutMethod = applicationForm.watch("payoutMethod");
+  const steps = payoutMethod === "twitter" ? STEPS.map((step) => (step.id === 4 ? X_STEP : step)) : STEPS;
+
+  // The server's record decides whether the X handle is confirmed
+  const { data: applicationStatus } = useQuery<ApplicationStatus>({
+    queryKey: ["/api/charities", applicationResult?.charityId, "status"],
+    queryFn: async () => {
+      const res = await fetch(`/api/charities/${applicationResult!.charityId}/status`);
+      if (!res.ok) throw new Error("Failed to load application status");
+      return res.json();
+    },
+    enabled: !!applicationResult && payoutMethod === "twitter" && currentStep >= 4,
+  });
+  const confirmXPath = applicationResult ? `/charities/${applicationResult.charityId}/confirm-x` : "";
 
   const verifyEinMutation = useMutation({
     mutationFn: async (data: EinFormData) => {
@@ -280,17 +300,13 @@ export default function CharityApply() {
       setCheckingEmail(false);
     }
     setEmailVerified(true);
-    // Skip wallet verification step if using X account payout
-    if (payoutMethod === "twitter") {
-      setCurrentStep(5);
-    } else {
-      setCurrentStep(4);
-    }
+    // Step 4 is wallet verification, or confirming the X account for X payout
+    setCurrentStep(4);
   };
 
   const renderStepIndicator = () => (
     <div className="flex items-center justify-center gap-1 mb-8">
-      {STEPS.map((step, index) => {
+      {steps.map((step, index) => {
         const Icon = step.icon;
         const isActive = currentStep === step.id;
         const isComplete = currentStep > step.id;
@@ -312,7 +328,7 @@ export default function CharityApply() {
                 <Icon className="h-4 w-4" />
               )}
             </div>
-            {index < STEPS.length - 1 && (
+            {index < steps.length - 1 && (
               <div className={`w-8 h-0.5 mx-1 ${currentStep > step.id ? 'bg-green-500' : 'bg-muted-foreground/30'}`} />
             )}
           </div>
@@ -616,7 +632,7 @@ export default function CharityApply() {
                       </div>
                     </FormControl>
                     <FormDescription>
-                      Your organization's official X account. We'll verify it's legitimate (verified badge or established account with history). You'll claim donations by logging into the Bags.fm app with this account.
+                      Your organization's official X account: just the handle, for example julianasfarm, not a website. You'll confirm it by signing in with this X account, and claim donations by logging into the Bags.fm app with it.
                     </FormDescription>
                     <FormMessage />
                   </FormItem>
@@ -703,7 +719,7 @@ export default function CharityApply() {
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
             {payoutMethod === "twitter" 
-              ? "After clicking the verification link, return here and click \"Continue\" to complete your application."
+              ? "After clicking the verification link, return here and click \"Continue\" to confirm your X account."
               : "After clicking the verification link, return here and click \"Continue\" to set up your wallet."}
           </AlertDescription>
         </Alert>
@@ -733,7 +749,57 @@ export default function CharityApply() {
     </Card>
   );
 
-  const renderStep4 = () => (
+  const renderConfirmXStep = () => (
+    <Card>
+      <CardHeader className="text-center">
+        <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
+          <Twitter className="h-8 w-8 text-primary" />
+        </div>
+        <CardTitle>Confirm Your X Account</CardTitle>
+        <CardDescription>
+          Sign in with @{applicationStatus?.twitterHandle ?? applicationForm.getValues("twitterHandle")} to confirm it belongs to your organization.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {applicationStatus?.xHandleVerified ? (
+          <Alert className="bg-green-500/10 border-green-500/20">
+            <CheckCircle2 className="h-4 w-4 text-green-500" />
+            <AlertDescription className="text-green-600">X account confirmed.</AlertDescription>
+          </Alert>
+        ) : (
+          <Alert>
+            <AlertCircle className="h-4 w-4" />
+            <AlertDescription>
+              You'll be taken to X to sign in, then back to a page that confirms the account. You can also do this later from the link in your verification email.
+            </AlertDescription>
+          </Alert>
+        )}
+        <div className="flex gap-3">
+          <Button type="button" variant="outline" onClick={() => setCurrentStep(3)} data-testid="button-back-step3">
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            Back
+          </Button>
+          {applicationStatus?.xHandleVerified ? (
+            <Button className="flex-1" onClick={() => setCurrentStep(5)} data-testid="button-continue-to-review">
+              Continue to Review
+              <ArrowRight className="h-4 w-4 ml-2" />
+            </Button>
+          ) : (
+            <>
+              <Button asChild className="flex-1" data-testid="button-confirm-x">
+                <a href={confirmXPath}>Confirm your X account</a>
+              </Button>
+              <Button variant="ghost" onClick={() => setCurrentStep(5)} data-testid="button-skip-confirm-x">
+                Later
+              </Button>
+            </>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+
+  const renderStep4 = () => payoutMethod === "twitter" ? renderConfirmXStep() : (
     <Card>
       <CardHeader className="text-center">
         <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
@@ -891,11 +957,26 @@ export default function CharityApply() {
               <span>Email ownership verified</span>
             </div>
             <div className="flex items-center gap-3">
-              <CheckCircle2 className="h-5 w-5 text-green-500" />
               {payoutMethod === "twitter" ? (
-                <span>X account linked: @{applicationForm.getValues("twitterHandle")}</span>
+                applicationStatus?.xHandleVerified ? (
+                  <>
+                    <CheckCircle2 className="h-5 w-5 text-green-500" />
+                    <span data-testid="text-x-status">X account confirmed: @{applicationStatus.twitterHandle}</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="h-5 w-5 text-yellow-500" />
+                    <span data-testid="text-x-status">
+                      X handle entered, not confirmed yet: @{applicationStatus?.twitterHandle ?? applicationForm.getValues("twitterHandle")}.{" "}
+                      <a href={confirmXPath} className="underline" data-testid="link-confirm-x">Confirm your X account</a>
+                    </span>
+                  </>
+                )
               ) : (
-                <span>Wallet ownership verified</span>
+                <>
+                  <CheckCircle2 className="h-5 w-5 text-green-500" />
+                  <span>Wallet ownership verified</span>
+                </>
               )}
             </div>
             <div className="flex items-center gap-3">
