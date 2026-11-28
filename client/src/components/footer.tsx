@@ -186,6 +186,15 @@ export function Footer() {
                 <Shield className="h-3 w-3 text-green-500" />
                 <span>On-chain verified</span>
               </div>
+              <Link
+                href="/admin/charities"
+                aria-label="Admin"
+                title="Admin"
+                className="text-muted-foreground/40 hover:text-muted-foreground transition-colors"
+                data-testid="link-admin"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
             </div>
           </div>
         </div>

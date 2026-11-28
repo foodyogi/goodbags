@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.15
+
+- A small, low-contrast lock icon at the end of the footer's bottom row links to the admin page (`/admin/charities`), with "Admin" as its accessible label and tooltip. Admin login is unchanged and still needs ADMIN_SECRET; there is no admin link anywhere else.
+- Admin pages stay out of search: `/admin` and `/admin/*` are served with a `<meta name="robots" content="noindex, nofollow">` tag in the HTML and an `X-Robots-Tag: noindex, nofollow` header, and robots.txt now has `Disallow: /admin` (nothing else is blocked). Admin pages are not in the sitemap, and tests check they stay out of it.
+
 ## 1.0.14
 
 - Fix: a charity that chose X payout could never become onboarded, because only the admin's hard-coded sync list ever confirmed an X handle. A charity now confirms its handle by signing in with that X account (the existing X sign-in) on a new page, `/charities/<id>/confirm-x`, reached from a new "Confirm X" step in the application, the success screen, and a link in the verification email. Only a signed-in X account matching the handle (ignoring case) sets the confirmation (`POST /api/charities/:id/confirm-x`); a different account is told which account is signed in and which is required, and nothing changes.

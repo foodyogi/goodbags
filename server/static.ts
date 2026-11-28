@@ -2,6 +2,9 @@ import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
 
+export const ADMIN_PATH = /^\/admin(\/|\?|$)/;
+const NOINDEX_META = '<meta name="robots" content="noindex, nofollow" />';
+
 // distPath can be overridden in tests; production serves dist/public next to the server bundle
 export function serveStatic(app: Express, distPath = path.resolve(__dirname, "public")) {
   if (!fs.existsSync(distPath)) {
@@ -26,12 +29,17 @@ export function serveStatic(app: Express, distPath = path.resolve(__dirname, "pu
 
   // fall through to index.html if the file doesn't exist
   // Always serve fresh HTML with no-cache to ensure latest app version
-  app.use("*", (_req, res) => {
+  app.use("*", (req, res) => {
     res.set({
       'Cache-Control': 'no-cache, no-store, must-revalidate',
       'Pragma': 'no-cache',
       'Expires': '0'
     });
+    // Admin pages carry noindex in the HTML itself, so crawlers see it without running JS
+    if (ADMIN_PATH.test(req.originalUrl)) {
+      const html = fs.readFileSync(path.resolve(distPath, "index.html"), "utf8");
+      return res.type("html").send(html.replace("</head>", `${NOINDEX_META}</head>`));
+    }
     res.sendFile(path.resolve(distPath, "index.html"));
   });
 }

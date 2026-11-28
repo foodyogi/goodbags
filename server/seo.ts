@@ -23,6 +23,7 @@ export interface SitemapToken {
 
 export const ROBOTS_TXT = `User-agent: *
 Allow: /
+Disallow: /admin
 
 Sitemap: ${SITE_URL}/sitemap.xml
 `;
@@ -52,6 +53,12 @@ ${urls.join("\n")}
  * loadTokens returns live tokens; if it fails or is slow, the sitemap still lists the static routes.
  */
 export function registerSeoRoutes(app: Express, loadTokens: () => Promise<SitemapToken[]>): void {
+  // Admin pages stay out of search (the HTML also gets a noindex meta tag, server/static.ts)
+  app.use("/admin", (_req, res, next) => {
+    res.set("X-Robots-Tag", "noindex, nofollow");
+    next();
+  });
+
   app.get("/robots.txt", (_req, res) => {
     res.type("text/plain").send(ROBOTS_TXT);
   });
