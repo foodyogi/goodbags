@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.22
+
+- The "Test launch (no wallet, no transaction, nothing on-chain)" toggle is now the first thing in the launch form, above Token Name (same state, data-testids and behaviour; the old toggle near the launch button is gone). While Test Mode is on, a compact banner, "Test Mode: nothing will be launched and no SOL will be spent.", sits at the top of the form and stays in view as you scroll it. No change to fees, the launch or permission-request flows, or what a test launch does.
+
 ## 1.0.21
 
 - Fee split for NEW launches (approved by the founder): the 3.75% buyback share now goes to the charity. The GoodBags split is charity 8000 BPS plus any donated creator share, creator 2000 BPS minus it, and no buyback claimer (BPS total 10000 between the two). With Bags.fm's 25% deployer share, the charity gets 60% (Donate 0%) to 75% (Donate 100%) of a new coin's shared trading fees; the creator's share at every tier is exactly as before (40% down to 25%). New fee-share configs list only the creator and the charity.

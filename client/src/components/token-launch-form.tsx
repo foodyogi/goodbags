@@ -41,7 +41,6 @@ import { saveLaunchRequest, type LaunchRequestView } from "@/lib/launch-requests
 import { Input as PlainInput } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   DONATION_TIERS,
   type DonationTier,
@@ -55,6 +54,7 @@ import { useState, useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { CharitySearch, SelectedCharityDisplay } from "@/components/charity-search";
 import { CoinPreview } from "@/components/coin-preview";
+import { TestModeBanner, TestModeToggle } from "@/components/test-mode-toggle";
 import { useUpload } from "@/hooks/use-upload";
 import { solscanUrl } from "@shared/solana";
 import { logLaunchTxCheck } from "@/lib/launch-tx-check";
@@ -1079,6 +1079,9 @@ export function TokenLaunchForm() {
         
         <Form {...form}>
           <form onSubmit={form.handleSubmit((data) => (needsPermission && !testMode ? requestMutation.mutate(data) : launchMutation.mutate(data)))} className="space-y-5">
+            {/* Test launch toggle first, then the banner while Test Mode is on */}
+            <TestModeToggle checked={testMode} onCheckedChange={setTestMode} />
+            <TestModeBanner active={testMode} />
             {launchRequest && (
               <div className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm" data-testid="banner-launch-request">
                 <CheckCircle2 className="h-4 w-4 text-green-600 inline mr-1" />
@@ -1546,29 +1549,6 @@ export function TokenLaunchForm() {
                 <p className="text-xs text-pink-600 dark:text-pink-400 mt-3">
                   Maximum impact: {formatPercent(NEW_LAUNCH_SPLITS[NEW_LAUNCH_SPLITS.length - 1].charityPercent)} of this coin's shared fees go to the charity.
                   You keep only the 25% deployer share that Bags.fm pays to every deployer.
-                </p>
-              )}
-            </div>
-
-            {/* Test launch toggle */}
-            <div className="rounded-lg border border-purple-500/30 bg-purple-500/5 p-4" data-testid="section-test-mode">
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor="switch-test-mode" className="flex items-center gap-2 cursor-pointer">
-                  <FlaskConical className="h-4 w-4 text-purple-500 shrink-0" />
-                  <span className="text-sm font-medium">Test launch (no wallet, no transaction, nothing on-chain)</span>
-                </Label>
-                <Switch
-                  id="switch-test-mode"
-                  checked={testMode}
-                  onCheckedChange={setTestMode}
-                  data-testid="switch-test-mode"
-                />
-              </div>
-              {testMode && (
-                <p className="mt-3 pt-3 border-t border-purple-500/20 text-xs text-purple-600 dark:text-purple-400">
-                  Runs the launch flow as a dry run: GoodBags checks your details, charity and donation choice and shows
-                  the fee split your coin would get. You don't need to log in or connect a wallet, nothing is signed,
-                  no SOL is spent, and nothing is saved or shown anywhere on the site.
                 </p>
               )}
             </div>
