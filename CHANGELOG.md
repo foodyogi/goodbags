@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.19
+
+- Coin preview: under the launch form's Token Image field, a round coin preview (96px, coin-style border) appears as soon as there is an image, pasted or uploaded, with the token name and ticker beside it. A link that doesn't load shows a placeholder and "This image link didn't load, check the URL" instead of a broken image, and "Remove" clears the image. The charity's approval page and the creator's launch request card use the same preview.
+- Admin: a "Launch requests" tab lists permission requests with status, charity, coin, creator wallet, date and whether the charity was emailed. For a pending request the charity was never emailed (no address on file, or the send failed), the admin enters a contact email and clicks "Send approval email": it sends the existing approval email with a fresh secure link (only its hash is stored, and every earlier link stops working), records the address on the request, and writes a `LAUNCH_REQUEST_EMAIL_SENT_BY_ADMIN` audit entry for every send. The admin can also save the address on a local charity record that has none, so future requests reach it. Backed by the admin-only `GET /api/admin/launch-requests` and `POST /api/admin/launch-requests/:id/send-email`. Creators still can't set a charity's email.
+- Fix: approving a request now marks a charity's email verified only when the approval link was sent to that same address.
+- No database change.
+
 ## 1.0.18
 
 - Creators can choose any bona fide nonprofit in the launch form's search again: local directory records and Change API results (which never appeared before, because the form read the wrong field of the search response). Charities that haven't onboarded are marked "Not onboarded yet"; excluded organizations are never shown.

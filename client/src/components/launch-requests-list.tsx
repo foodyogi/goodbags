@@ -4,6 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Mail, Rocket } from "lucide-react";
+import { CoinPreview } from "@/components/coin-preview";
 import {
   LAUNCH_REQUEST_STATUS_LABEL,
   launchFromRequestPath,
@@ -43,6 +44,9 @@ export function LaunchRequestsList({ walletAddress }: { walletAddress?: string }
             <Card key={request.id} data-testid={`launch-request-${request.id}`}>
               <CardContent className="py-4 flex items-center justify-between gap-4 flex-wrap">
                 <div className="space-y-1">
+                  {request.coin.imageUrl && (
+                    <CoinPreview imageUrl={request.coin.imageUrl} name={request.coin.name} symbol={request.coin.symbol} size="sm" />
+                  )}
                   <p className="font-medium">{request.coin.name} ({request.coin.symbol}) for {request.charityName}</p>
                   <div className="flex items-center gap-2 flex-wrap">
                     <Badge variant={request.status === "approved" ? "default" : "secondary"} data-testid={`status-launch-request-${request.id}`}>

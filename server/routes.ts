@@ -1487,6 +1487,8 @@ export async function registerRoutes(
   // The guard runs after the exclusion check: a launch that names a request uses its charity and coin.
   const launchRequestDeps = {
     rateLimit: rateLimitMiddleware(5),
+    isAdminAuthorized,
+    listLaunchRequests: () => storage.listLaunchRequests(),
     getCharityById: (id: string) => storage.getCharityById(id),
     getCharityByChangeId: (id: string) => storage.getCharityByChangeId(id),
     getChangeNonprofit: async (id: string) => {

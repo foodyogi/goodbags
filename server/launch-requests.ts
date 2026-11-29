@@ -78,6 +78,9 @@ export interface LaunchRequestDeps {
   sendPermissionEmail: (request: LaunchRequest, reviewLink: string) => Promise<{ success: boolean; error?: string }>;
   sendDecisionEmail: (request: LaunchRequest, launchLink: string) => Promise<{ success: boolean; error?: string }>;
   appUrl?: string;
+  // Admin: unstick requests the charity was never emailed (no address on file, or the send failed)
+  isAdminAuthorized: (secret: string | undefined) => boolean;
+  listLaunchRequests: () => Promise<LaunchRequest[]>;
 }
 
 export const hashSecret = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -419,8 +422,11 @@ export function registerLaunchRequestRoutes(app: Express, deps: LaunchRequestDep
         const payout: Partial<Charity> = choice.type === "wallet"
           ? { walletAddress: choice.value, payoutMethod: "wallet" }
           : { twitterHandle: choice.value, xHandleVerified: true, payoutMethod: "twitter" };
-        // The link was emailed to this address, so opening it verifies the address
-        const emailProof = request.charityEmail ? { email: record?.email ?? request.charityEmail, emailVerifiedAt: record?.emailVerifiedAt ?? now() } : {};
+        // The link was emailed to this address, so opening it verifies that address (never a different one)
+        const sameAddress = !record?.email || record.email.toLowerCase() === request.charityEmail?.toLowerCase();
+        const emailProof = request.charityEmail && sameAddress
+          ? { email: record?.email ?? request.charityEmail, emailVerifiedAt: record?.emailVerifiedAt ?? now() }
+          : {};
         if (record) {
           record = await deps.updateCharityFields(record.id, { ...payout, ...emailProof });
         } else {
@@ -497,6 +503,105 @@ export function registerLaunchRequestRoutes(app: Express, deps: LaunchRequestDep
     } catch (error) {
       console.error("Launch request decline error:", error);
       res.status(500).json({ success: false, error: "Failed to decline the request" });
+    }
+  });
+
+  // ---- Admin: list requests, and send the approval email to a contact the admin found ----
+  const adminOnly: RequestHandler = (req, res, next) => {
+    if (!deps.isAdminAuthorized(req.headers["x-admin-secret"] as string | undefined)) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    next();
+  };
+
+  app.get("/api/admin/launch-requests", adminOnly, async (_req, res) => {
+    try {
+      const requests = await deps.listLaunchRequests();
+      res.json({
+        requests: requests.map((r) => ({
+          id: r.id,
+          status: effectiveStatus(r, now()),
+          charitySource: r.charitySource,
+          charityId: r.charityId,
+          charityName: r.charityName,
+          charityEmail: r.charityEmail,
+          charityEmailSent: r.charityEmailSent,
+          coinName: r.name,
+          coinSymbol: r.symbol,
+          creatorWallet: r.creatorWallet,
+          createdAt: r.createdAt,
+          expiresAt: r.expiresAt,
+        })),
+      });
+    } catch (error) {
+      console.error("Admin launch request list error:", error);
+      res.status(500).json({ error: "Failed to load launch requests" });
+    }
+  });
+
+  const adminEmailSchema = z.object({
+    email: z.string().trim().email("Enter a valid email address").max(200),
+    saveToCharity: z.boolean().optional(),
+  });
+
+  app.post("/api/admin/launch-requests/:id/send-email", adminOnly, async (req, res) => {
+    try {
+      const parsed = adminEmailSchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: parsed.error.errors.map((e) => e.message).join(", ") });
+      const { email, saveToCharity } = parsed.data;
+
+      const request = await deps.getLaunchRequestById(req.params.id);
+      if (!request) return res.status(404).json({ error: "Launch request not found" });
+      const status = effectiveStatus(request, now());
+      if (status !== LAUNCH_REQUEST_STATUS.PENDING) {
+        return res.status(400).json({ error: `Only a pending request can be emailed; this one is ${status}.` });
+      }
+
+      // A fresh token replaces the old one, so any earlier link stops working
+      const token = newSecret();
+      const updated = await deps.updateLaunchRequest(request.id, LAUNCH_REQUEST_STATUS.PENDING, {
+        approvalTokenHash: hashSecret(token),
+        charityEmail: email,
+        charityEmailSent: false,
+        updatedAt: now(),
+      });
+      if (!updated) return res.status(409).json({ error: "This request was just decided." });
+
+      const sent = await deps.sendPermissionEmail(updated, reviewLink(token));
+      if (sent.success) await deps.updateLaunchRequest(request.id, LAUNCH_REQUEST_STATUS.PENDING, { charityEmailSent: true });
+
+      // So future requests reach the charity: a local record gets the address if it has none
+      let charityEmailSaved = false;
+      let charityEmailNote: string | null = null;
+      if (saveToCharity) {
+        const record = request.charitySource === "local" ? await deps.getCharityById(request.charityId) : undefined;
+        if (!record) {
+          charityEmailNote = "Only a GoodBags directory record can store an email.";
+        } else if (record.email && record.email.toLowerCase() !== email.toLowerCase()) {
+          charityEmailNote = `The charity record already has ${record.email}; it was not changed.`;
+        } else {
+          await deps.updateCharityFields(record.id, { email });
+          charityEmailSaved = true;
+        }
+      }
+
+      await deps.createAuditLog({
+        action: "LAUNCH_REQUEST_EMAIL_SENT_BY_ADMIN",
+        entityType: "launch_request",
+        entityId: request.id,
+        details: JSON.stringify({ to: email, sent: sent.success, error: sent.error ?? null, charityEmailSaved, charityId: request.charityId }),
+      });
+
+      res.json({
+        success: sent.success,
+        emailSent: sent.success,
+        charityEmailSaved,
+        charityEmailNote,
+        error: sent.success ? undefined : `The email couldn't be sent: ${sent.error ?? "unknown error"}`,
+      });
+    } catch (error) {
+      console.error("Admin launch request email error:", error);
+      res.status(500).json({ error: "Failed to send the approval email" });
     }
   });
 

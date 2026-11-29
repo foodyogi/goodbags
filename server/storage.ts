@@ -64,6 +64,7 @@ export interface IStorage {
   getLaunchRequestByTokenHash(hash: string): Promise<LaunchRequest | undefined>;
   findPendingLaunchRequest(q: { creatorWallet: string; charitySource: string; charityId: string; symbol: string }): Promise<LaunchRequest | undefined>;
   updateLaunchRequest(id: string, fromStatus: string, fields: Partial<LaunchRequest>): Promise<LaunchRequest | undefined>;
+  listLaunchRequests(limit?: number): Promise<LaunchRequest[]>;
   mergeCharity(plan: MergePlan): Promise<{ movedTokens: MergedToken[] }>;
   getDefaultCharity(): Promise<Charity | undefined>;
   seedDefaultCharities(): Promise<void>;
@@ -374,6 +375,10 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(launchRequests.createdAt))
       .limit(1);
     return request || undefined;
+  }
+
+  async listLaunchRequests(limit = 200): Promise<LaunchRequest[]> {
+    return db.select().from(launchRequests).orderBy(desc(launchRequests.createdAt)).limit(limit);
   }
 
   // Changes the request only while it still has fromStatus, so a decision or a launch happens once

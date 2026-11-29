@@ -54,6 +54,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useState, useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
 import { CharitySearch, SelectedCharityDisplay } from "@/components/charity-search";
+import { CoinPreview } from "@/components/coin-preview";
 import { useUpload } from "@/hooks/use-upload";
 import { solscanUrl } from "@shared/solana";
 import { logLaunchTxCheck } from "@/lib/launch-tx-check";
@@ -487,6 +488,9 @@ export function TokenLaunchForm() {
 
   // Watch the name field for debounced duplicate detection
   const watchedName = form.watch("name");
+  // Live coin preview under the image field (pasted link or upload)
+  const watchedImageUrl = form.watch("imageUrl");
+  const watchedSymbol = form.watch("symbol");
   
   useEffect(() => {
     // Clear previous timeout
@@ -1325,7 +1329,13 @@ export function TokenLaunchForm() {
                   )}
                 </div>
               )}
-              
+
+              <CoinPreview
+                imageUrl={watchedImageUrl}
+                name={watchedName}
+                symbol={watchedSymbol}
+                onRemove={() => form.setValue("imageUrl", "", { shouldValidate: true })}
+              />
             </div>
 
             <FormField

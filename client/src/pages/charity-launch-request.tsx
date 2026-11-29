@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useAuth } from "@/hooks/use-auth";
+import { CoinPreview } from "@/components/coin-preview";
 import { queryClient } from "@/lib/queryClient";
 import { isValidSolanaPublicKey } from "@shared/solana";
 import { sameXHandle } from "@shared/x-handle";
@@ -106,10 +107,10 @@ export default function CharityLaunchRequest() {
             <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertDescription>This link isn't valid.</AlertDescription></Alert>
           ) : (
             <>
+              <CoinPreview imageUrl={request.coin.imageUrl} name={request.coin.name} symbol={request.coin.symbol} />
               <div className="rounded-lg border p-4 space-y-1 text-sm" data-testid="section-request-coin">
                 <p><span className="text-muted-foreground">Coin:</span> <strong>{request.coin.name}</strong> ({request.coin.symbol})</p>
                 {request.coin.description && <p><span className="text-muted-foreground">Description:</span> {request.coin.description}</p>}
-                {request.coin.imageUrl && <img src={request.coin.imageUrl} alt={request.coin.name} className="h-16 w-16 rounded object-cover mt-2" />}
                 <p><span className="text-muted-foreground">Creator's initial buy:</span> {request.coin.initialBuyAmount} SOL</p>
                 <p className="break-all">
                   <span className="text-muted-foreground">Requested by:</span> {request.creatorXHandle ? `@${request.creatorXHandle}, ` : ""}wallet {request.creatorWallet}

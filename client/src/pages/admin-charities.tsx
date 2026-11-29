@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { 
   Shield, 
   Building2, 
@@ -312,6 +313,9 @@ export default function AdminCharities() {
           <TabsTrigger value="approved" data-testid="tab-approved">
             Approved ({approvedCharities?.length || 0})
           </TabsTrigger>
+          <TabsTrigger value="launch-requests" data-testid="tab-launch-requests">
+            Launch requests
+          </TabsTrigger>
           <TabsTrigger value="anomalies" data-testid="tab-anomalies">
             <span className="flex items-center gap-1">
               {(anomalyData?.count || 0) > 0 && <AlertTriangle className="h-3 w-3 text-yellow-500" />}
@@ -471,6 +475,10 @@ export default function AdminCharities() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="launch-requests">
+          <LaunchRequestsTab adminSecret={adminSecret} />
         </TabsContent>
 
         <TabsContent value="anomalies">
@@ -697,6 +705,139 @@ function MergeApprovedDialog({ charity, preview, adminSecret, onClose, onMerged 
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+interface AdminLaunchRequest {
+  id: string;
+  status: "pending" | "approved" | "declined" | "expired" | "launched";
+  charitySource: "local" | "change";
+  charityId: string;
+  charityName: string;
+  charityEmail: string | null;
+  charityEmailSent: boolean;
+  coinName: string;
+  coinSymbol: string;
+  creatorWallet: string;
+  createdAt: string;
+}
+
+// Permission requests before launch (server/launch-requests.ts). A pending request the charity was
+// never emailed (no address on file, or the send failed) can be sent to a contact the admin found.
+function LaunchRequestsTab({ adminSecret }: { adminSecret: string }) {
+  const { data, isLoading, refetch } = useQuery<{ requests: AdminLaunchRequest[] }>({
+    queryKey: ["/api/admin/launch-requests"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/launch-requests", { headers: { "x-admin-secret": adminSecret } });
+      if (!res.ok) throw new Error("Failed to load launch requests");
+      return res.json();
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Mail className="h-5 w-5" />
+          Launch Requests
+        </CardTitle>
+        <CardDescription>
+          Creators' permission requests to charities that haven't onboarded. If a charity was never emailed, add a contact
+          email and send the approval email; a new link replaces any earlier one.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="text-center py-8 text-muted-foreground">Loading...</div>
+        ) : !data?.requests?.length ? (
+          <div className="text-center py-8 text-muted-foreground">No launch requests</div>
+        ) : (
+          <ScrollArea className="h-[480px]">
+            <div className="space-y-3 pr-4">
+              {data.requests.map((r) => (
+                <LaunchRequestRow key={r.id} request={r} adminSecret={adminSecret} onSent={() => refetch()} />
+              ))}
+            </div>
+          </ScrollArea>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function LaunchRequestRow({ request, adminSecret, onSent }: { request: AdminLaunchRequest; adminSecret: string; onSent: () => void }) {
+  const { toast } = useToast();
+  const [email, setEmail] = useState(request.charityEmail ?? "");
+  const [saveToCharity, setSaveToCharity] = useState(request.charitySource === "local");
+  const [sending, setSending] = useState(false);
+  const stuck = request.status === "pending" && !request.charityEmailSent;
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  const send = async () => {
+    setSending(true);
+    try {
+      const res = await fetch(`/api/admin/launch-requests/${request.id}/send-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-secret": adminSecret },
+        body: JSON.stringify({ email: email.trim(), saveToCharity: request.charitySource === "local" && saveToCharity }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.success) throw new Error(body.error || "The email couldn't be sent");
+      toast({
+        title: "Approval email sent",
+        description: [
+          `Sent to ${email.trim()}.`,
+          body.charityEmailSaved ? "Saved on the charity record." : body.charityEmailNote,
+        ].filter(Boolean).join(" "),
+      });
+      onSent();
+    } catch (err) {
+      toast({ title: "Email not sent", description: err instanceof Error ? err.message : "Something went wrong.", variant: "destructive" });
+      onSent();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg border p-3 space-y-2 text-sm" data-testid={`launch-request-row-${request.id}`}>
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="font-medium">{request.coinName} (${request.coinSymbol})</span>
+        <span className="text-muted-foreground">for {request.charityName}</span>
+        <Badge variant={request.status === "pending" ? "secondary" : "outline"}>{request.status}</Badge>
+        <Badge variant={request.charityEmailSent ? "default" : "destructive"} data-testid={`badge-email-${request.id}`}>
+          {request.charityEmailSent ? "Email sent" : "Email not sent"}
+        </Badge>
+      </div>
+      <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4 gap-y-1">
+        <span>Creator <code className="break-all">{request.creatorWallet}</code></span>
+        <span>{new Date(request.createdAt).toLocaleDateString()}</span>
+        <span>{request.charitySource === "local" ? "Directory" : "Change API"} <code>{request.charityId}</code></span>
+        {request.charityEmail && <span>To {request.charityEmail}</span>}
+      </div>
+      {stuck && (
+        <div className="flex flex-col gap-2 pt-1">
+          <div className="flex gap-2">
+            <Input
+              type="email"
+              placeholder="Charity contact email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              data-testid={`input-request-email-${request.id}`}
+            />
+            <Button size="sm" onClick={send} disabled={sending || !emailValid} data-testid={`button-send-request-email-${request.id}`}>
+              {sending ? "Sending..." : "Send approval email"}
+            </Button>
+          </div>
+          {request.charitySource === "local" && (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Checkbox checked={saveToCharity} onCheckedChange={(v) => setSaveToCharity(v === true)} data-testid={`checkbox-save-email-${request.id}`} />
+              Also save this email on the charity record, so future requests reach it
+            </label>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

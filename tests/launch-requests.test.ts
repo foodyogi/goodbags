@@ -28,6 +28,7 @@ import { sendLaunchPermissionRequestEmail, type EmailClient } from "../server/em
 const CREATOR = "8UjmkVVLqBrrMsRkcBWQadQWCzWgWaHnxztwhJ1c8RTP";
 const OTHER_WALLET = "3psK7Pga1yoEhiMVdEjHrpNvEZiLvHwytrntFqRwwsUr";
 const CHARITY_WALLET = "5DQkgq56V81uRfzB4eDLNEQVDFrTRncS57YWa2fjBAGS";
+const ADMIN = "test-admin-secret";
 
 function charity(fields: Partial<Charity>): Charity {
   return {
@@ -94,6 +95,8 @@ const deps: LaunchRequestDeps = {
   sendPermissionEmail: async (r, link) => { emails.push({ kind: "permission", to: r.charityEmail, link }); return emailWorks ? { success: true } : { success: false, error: "Email service not configured" }; },
   sendDecisionEmail: async (r, link) => { emails.push({ kind: r.status, to: r.creatorEmail, link }); return { success: true }; },
   appUrl: "https://goodbags.tech",
+  isAdminAuthorized: (secret) => secret === ADMIN,
+  listLaunchRequests: async () => [...requests.values()].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
 };
 
 // The app: exclusion guard, then the request routes and guard, then stand-ins for the real launch
@@ -134,10 +137,10 @@ beforeEach(() => {
   launched = [];
 });
 
-async function call(method: string, path: string, body?: unknown) {
+async function call(method: string, path: string, body?: unknown, adminSecret?: string) {
   const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(adminSecret ? { "x-admin-secret": adminSecret } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, body: await res.json() };
@@ -532,4 +535,128 @@ test("the permission email quotes the launch form's split and escapes the creato
 test("the launch form shows its split from the same shared wording", () => {
   const form = readFileSync(new URL("../client/src/components/token-launch-form.tsx", import.meta.url), "utf8");
   for (const key of ["intro", "charity", "creator", "buyback", "deployerNote"]) assert.ok(form.includes(`{SPLIT_COPY.${key}}`), key);
+});
+
+// ---- Admin: unstick requests the charity was never emailed ----
+
+const sendEmail = (id: string, body: unknown, secret: string | undefined = ADMIN) =>
+  call("POST", `/api/admin/launch-requests/${id}/send-email`, body, secret);
+
+test("admins list launch requests with status, charity, coin, creator, date and email state", async () => {
+  const stuck = await call("POST", "/api/launch-requests", requestBody({ charityId: "quiet-farm" }));
+  assert.equal((await call("GET", "/api/admin/launch-requests")).status, 401);
+  assert.equal((await call("GET", "/api/admin/launch-requests", undefined, "wrong")).status, 401);
+  const res = await call("GET", "/api/admin/launch-requests", undefined, ADMIN);
+  assert.equal(res.status, 200);
+  const [row] = res.body.requests;
+  assert.equal(row.id, stuck.body.requestId);
+  assert.equal(row.status, "pending");
+  assert.equal(row.charityName, "Quiet Farm Sanctuary");
+  assert.equal(row.coinName, "Happy Tails Coin");
+  assert.equal(row.coinSymbol, "TAILS");
+  assert.equal(row.creatorWallet, CREATOR);
+  assert.equal(row.charityEmailSent, false);
+  assert.ok(row.createdAt);
+  assert.ok(!("approvalTokenHash" in row) && !("creatorKeyHash" in row));
+});
+
+test("sending the approval email needs the admin secret and a valid email", async () => {
+  const { body } = await call("POST", "/api/launch-requests", requestBody({ charityId: "quiet-farm" }));
+  assert.equal((await sendEmail(body.requestId, { email: "farm@quietfarm.org" }, "")).status, 401);
+  assert.equal((await sendEmail(body.requestId, { email: "farm@quietfarm.org" }, "wrong")).status, 401);
+  const bad = await sendEmail(body.requestId, { email: "not-an-email" });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error, /valid email/);
+  assert.equal((await sendEmail("missing", { email: "farm@quietfarm.org" })).status, 404);
+  assert.equal(emails.length, 0);
+  assert.equal(requests.get(body.requestId)!.charityEmail, null);
+  assert.ok(!audit.some((l) => l.action === "LAUNCH_REQUEST_EMAIL_SENT_BY_ADMIN"));
+});
+
+test("sending rotates the token so the old link stops working, records the email and writes an audit entry", async () => {
+  const created = await createRequest(); // emailed to hello@happytails.org
+  const oldToken = created.token;
+  emailWorks = false; // first admin send fails
+  const failed = await sendEmail(created.requestId, { email: "director@happytails.org" });
+  assert.equal(failed.status, 200);
+  assert.equal(failed.body.emailSent, false);
+  emailWorks = true;
+  const res = await sendEmail(created.requestId, { email: "director@happytails.org" });
+  assert.equal(res.body.emailSent, true);
+
+  const request = requests.get(created.requestId)!;
+  assert.equal(request.charityEmail, "director@happytails.org");
+  assert.equal(request.charityEmailSent, true);
+  const newToken = tokenFrom(emails[emails.length - 1].link);
+  assert.equal(emails[emails.length - 1].to, "director@happytails.org");
+  assert.equal(request.approvalTokenHash, hashSecret(newToken));
+  // Every earlier link is dead; the newest works
+  for (const token of [oldToken, tokenFrom(emails[1].link)]) {
+    assert.equal((await call("GET", `/api/launch-requests/review/details?token=${encodeURIComponent(token)}`)).status, 404);
+    assert.equal((await call("POST", "/api/launch-requests/review/decline", { token })).status, 404);
+  }
+  assert.equal((await call("GET", `/api/launch-requests/review/details?token=${encodeURIComponent(newToken)}`)).status, 200);
+  // One audit entry per send, including the failed one
+  const sends = audit.filter((l) => l.action === "LAUNCH_REQUEST_EMAIL_SENT_BY_ADMIN" && l.entityId === created.requestId);
+  assert.deepEqual(sends.map((l) => JSON.parse(l.details!).sent), [false, true]);
+  assert.equal(JSON.parse(sends[1].details!).to, "director@happytails.org");
+});
+
+test("the admin can save the contact email on a local charity record, never overwriting another address", async () => {
+  const farm = await call("POST", "/api/launch-requests", requestBody({ charityId: "quiet-farm" }));
+  const saved = await sendEmail(farm.body.requestId, { email: "farm@quietfarm.org", saveToCharity: true });
+  assert.equal(saved.body.charityEmailSaved, true);
+  assert.equal(charities.get("quiet-farm")!.email, "farm@quietfarm.org");
+  assert.equal(charities.get("quiet-farm")!.emailVerifiedAt, null); // saved, not verified
+  // The next request for it reaches the charity automatically
+  emails = [];
+  const next = await call("POST", "/api/launch-requests", requestBody({ charityId: "quiet-farm", symbol: "FARM2" }));
+  assert.equal(next.body.emailSent, true);
+  assert.deepEqual(emails.map((e) => e.to), ["farm@quietfarm.org"]);
+
+  const tails = await createRequest({ symbol: "TAIL3" });
+  const kept = await sendEmail(tails.requestId, { email: "someone@else.org", saveToCharity: true });
+  assert.equal(kept.body.charityEmailSaved, false);
+  assert.match(kept.body.charityEmailNote, /already has hello@happytails.org/);
+  assert.equal(charities.get("happy-tails")!.email, "hello@happytails.org");
+
+  const river = await createRequest({ charitySource: "change", charityId: "chg-1" });
+  const change = await sendEmail(river.requestId, { email: "ops@riverclean.org", saveToCharity: true });
+  assert.equal(change.body.charityEmailSaved, false);
+});
+
+test("only pending requests can be emailed", async () => {
+  const created = await createRequest();
+  await call("POST", "/api/launch-requests/review/decline", { token: created.token });
+  const res = await sendEmail(created.requestId, { email: "director@happytails.org" });
+  assert.equal(res.status, 400);
+  assert.match(res.body.error, /declined/);
+  const expiring = await createRequest({ symbol: "OLD" });
+  clock = new Date(clock.getTime() + LAUNCH_REQUEST_TTL_MS);
+  assert.equal((await sendEmail(expiring.requestId, { email: "director@happytails.org" })).status, 400);
+});
+
+test("creators can never set the charity's email", async () => {
+  // Not on a request (covered above for creation), not through the admin route, not on approval
+  const farm = await call("POST", "/api/launch-requests", requestBody({ charityId: "quiet-farm", charityEmail: "creator@evil.org" }));
+  assert.equal(requests.get(farm.body.requestId)!.charityEmail, null);
+  assert.equal((await sendEmail(farm.body.requestId, { email: "creator@evil.org", saveToCharity: true }, "")).status, 401);
+  assert.equal(charities.get("quiet-farm")!.email, null);
+
+  const created = await createRequest({ symbol: "SAFE" });
+  await call("POST", "/api/launch-requests/review/approve", {
+    token: created.token, recipientType: "wallet", walletAddress: CHARITY_WALLET, email: "creator@evil.org", charityEmail: "creator@evil.org",
+  });
+  assert.equal(charities.get("happy-tails")!.email, "hello@happytails.org");
+});
+
+test("approval verifies only the address the link was sent to", async () => {
+  const created = await createRequest({ symbol: "VER" });
+  await sendEmail(created.requestId, { email: "director@happytails.org" }); // record keeps hello@
+  const token = tokenFrom(emails[emails.length - 1].link);
+  await call("POST", "/api/launch-requests/review/approve", { token, recipientType: "wallet", walletAddress: CHARITY_WALLET });
+  const record = charities.get("happy-tails")!;
+  assert.equal(record.email, "hello@happytails.org");
+  assert.equal(record.emailVerifiedAt, null); // the link went to a different address
+  assert.equal(isCharityOnboarded(record), true);
 });
