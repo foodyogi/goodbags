@@ -45,7 +45,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   DONATION_TIERS,
   type DonationTier,
-  NEW_LAUNCH_MIN_CHARITY_PERCENT,
+  NEW_LAUNCH_CHARITY_RANGE,
   NEW_LAUNCH_SPLITS,
   effectiveSplitForNewLaunch,
   formatPercent,
@@ -844,7 +844,6 @@ export function TokenLaunchForm() {
               <p className="font-medium">Fee split this coin would get on-chain (TEST)</p>
               <div className="flex justify-between"><span className="text-muted-foreground">Charity</span><span>{formatPercent(split.charityPercent)}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">You (creator, including the 25% deployer share)</span><span>{formatPercent(split.creatorPercent)}</span></div>
-              <div className="flex justify-between"><span className="text-muted-foreground">FYI buyback</span><span>{formatPercent(split.buybackPercent)}</span></div>
               <p className="text-xs text-muted-foreground">You chose to donate {split.donateCreatorPercent}% of your creator share.</p>
             </div>
           )}
@@ -974,7 +973,7 @@ export function TokenLaunchForm() {
           Launch New Token
         </CardTitle>
         <CardDescription>
-          Launch a charity coin. At least {NEW_LAUNCH_MIN_CHARITY_PERCENT}% of its shared trading fees go to the charity you pick.
+          Launch a charity coin. {NEW_LAUNCH_CHARITY_RANGE} of its shared trading fees go to the charity you pick.
         </CardDescription>
         {bagsStatus?.configured === false && (
           <div className="mt-2 rounded-md bg-yellow-500/10 border border-yellow-500/30 p-2 text-xs text-yellow-600 dark:text-yellow-400">
@@ -1463,10 +1462,6 @@ export function TokenLaunchForm() {
                       <span className="text-muted-foreground">{SPLIT_COPY.creator}</span>
                       <span className="font-medium" data-testid="text-split-creator">{formatPercent(split.creatorPercent)}</span>
                     </div>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="text-muted-foreground">{SPLIT_COPY.buyback}</span>
-                      <span className="font-medium" data-testid="text-split-buyback">{formatPercent(split.buybackPercent)}</span>
-                    </div>
                   </>
                 );
               })()}
@@ -1541,7 +1536,7 @@ export function TokenLaunchForm() {
                     >
                       <span className="font-semibold">Donate {split.tier}%</span>
                       <span className="text-xs font-normal">
-                        Charity {formatPercent(split.charityPercent)} · You {formatPercent(split.creatorPercent)} · Buyback {formatPercent(split.buybackPercent)}
+                        Charity {formatPercent(split.charityPercent)} · You {formatPercent(split.creatorPercent)}
                       </span>
                     </Button>
                   );

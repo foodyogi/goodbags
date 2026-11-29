@@ -1,7 +1,7 @@
 # GoodBags - Charity fundraising, built into the token
 
 ## Overview
-GoodBags is charity fundraising infrastructure on Solana. Users launch coins on Bags.fm with a charity's share written into the on-chain fee split. A coin can be launched only for a charity that has completed onboarding (a confirmed X handle or a Solana wallet; shared rule `isCharityOnboarded` in `shared/charities.ts`). Charities onboard through the application, which verifies a US nonprofit's EIN through Every.org. The charity directory also lists nonprofits from public records that have not joined GoodBags. Charities can endorse or deny coins launched in their name. Since Bags.fm's September 2026 change, the fee-config payer (the creator) receives 25% of a new coin's shared fees as deployer and the GoodBags split covers the other 75%, so the charity gets 56.25% to 71.25% of shared fees depending on the creator's donation tier, the FYI buyback 3.75% and the creator 40% to 25%. Coins launched before the change keep their original split (75% charity, 5% buyback, 20% creator). The tier table lives in `shared/feeSplit.ts`. Public pages show charity share earned (Bags.fm lifetime fees x each coin's on-chain charity share) and verified on-chain fee claims.
+GoodBags is charity fundraising infrastructure on Solana. Users launch coins on Bags.fm with a charity's share written into the on-chain fee split. A coin can be launched only for a charity that has completed onboarding (a confirmed X handle or a Solana wallet; shared rule `isCharityOnboarded` in `shared/charities.ts`). Charities onboard through the application, which verifies a US nonprofit's EIN through Every.org. The charity directory also lists nonprofits from public records that have not joined GoodBags. Charities can endorse or deny coins launched in their name. Since Bags.fm's September 2026 change, the fee-config payer (the creator) receives 25% of a new coin's shared fees as deployer and the GoodBags split covers the other 75%, so the charity gets 60% to 75% of a new coin's shared fees depending on the creator's donation tier and the creator 40% to 25%. New launches have no buyback share (from 1.0.21 it goes to the charity). Every coin keeps the split written on-chain at launch: coins launched before the change have 75% charity, 5% buyback, 20% creator, and coins launched from then until 1.0.21 had a 3.75% buyback share. The tier table lives in `shared/feeSplit.ts`. Public pages show charity share earned (Bags.fm lifetime fees x each coin's on-chain charity share) and verified on-chain fee claims.
 
 ## User Preferences
 Preferred communication style: Simple, everyday language.
@@ -21,7 +21,7 @@ Replit Auth is used for user authentication, supporting multiple login providers
 Solana integration uses `@solana/wallet-adapter-react` for wallet connections and `@bagsfm/bags-sdk` for token creation. RPC configuration is managed via environment variables, with support for dedicated RPC providers to avoid rate limiting. Mobile wallet connections utilize custom modals and deep links for Phantom and Solflare.
 
 ### Data Storage
-Data is stored in a PostgreSQL database managed by Drizzle ORM, with key tables for `launched_tokens`, `donations`, `charities`, `audit_logs`, and `buybacks`.
+Data is stored in a PostgreSQL database managed by Drizzle ORM, with key tables for `launched_tokens`, `donations`, `charities`, `audit_logs`, and `launch_requests` (`buybacks` is kept only for history).
 
 ### Design Patterns
 The project follows a monorepo structure (`/client`, `/server`, `/shared`) with path aliases. API requests are handled by a centralized `apiRequest` function.
@@ -42,7 +42,7 @@ A dedicated portal at `/charity-portal` allows charity representatives to review
 API endpoints: `/api/charity-portal/token` (GET), `/api/charity-portal/approve` (POST), `/api/charity-portal/deny` (POST).
 
 ### Token Features
-Token image uploads are supported via Replit Object Storage to Google Cloud Storage. A share of fees is reserved for FYI token buybacks, and a buyback service can swap SOL in the buyback wallet for FYI via Jupiter; the buyback share has not been claimed from the fee configs yet, so no buybacks have been executed. Test Mode was removed from the UI in 1.0.5; the server still accepts `isTest=true` launch records, which are excluded from public figures.
+Token image uploads are supported via Replit Object Storage to Google Cloud Storage. GoodBags is not tied to the $FYI token: the buyback service, page and routes were removed in 1.0.21, and new coins have no buyback share. The `buybacks` table and `buyback_bps` column are kept for history. Test Mode was removed from the UI in 1.0.5; the server still accepts `isTest=true` launch records, which are excluded from public figures.
 
 ### Community & Gamification
 The platform includes a Community Impact Tracker displaying token donations and milestones, social share integrations, and an Endorsement Celebration for charity-approved tokens. Gamification features include a Token Leaderboard (Top Givers, Most Traded, Hot Now), Trending Tokens, and Achievement Badges (10 unlockable achievements across various categories). Users have a "My Impact Profile" dashboard to view their launched tokens, aggregate stats, and earned badges.

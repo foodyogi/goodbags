@@ -3,7 +3,6 @@ import {
   donations,
   charities,
   auditLogs,
-  buybacks,
   launchRequests,
   type LaunchRequest,
   type InsertLaunchRequest,
@@ -15,8 +14,6 @@ import {
   type InsertCharity,
   type AuditLog,
   type InsertAuditLog,
-  type Buyback,
-  type InsertBuyback,
   CHARITY_STATUS,
   VETTED_CHARITIES,
 } from "@shared/schema";
@@ -98,9 +95,6 @@ export interface IStorage {
   getAuditLogs(limit?: number): Promise<AuditLog[]>;
   getLatestTokenApprovalAction(tokenId: string): Promise<string | undefined>;
   
-  // Buyback methods
-  createBuyback(buyback: InsertBuyback): Promise<Buyback>;
-  getAllBuybacks(): Promise<Buyback[]>;
   
   // Token approval methods
   getTokensPendingApproval(): Promise<LaunchedToken[]>;
@@ -675,22 +669,6 @@ export class DatabaseStorage implements IStorage {
       ...verifiedDonationTotals(tokenDonations),
       recentDonations: tokenDonations.slice(0, 10),
     };
-  }
-
-  // Buyback methods
-  async createBuyback(buyback: InsertBuyback): Promise<Buyback> {
-    const [newBuyback] = await db
-      .insert(buybacks)
-      .values(buyback)
-      .returning();
-    return newBuyback;
-  }
-
-  async getAllBuybacks(): Promise<Buyback[]> {
-    return db
-      .select()
-      .from(buybacks)
-      .orderBy(desc(buybacks.executedAt));
   }
 
   // Token approval methods

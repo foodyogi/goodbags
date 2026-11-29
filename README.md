@@ -2,29 +2,29 @@
 
 **Charity fundraising, built into the token.**
 
-GoodBags is charity fundraising infrastructure on Solana. You launch a coin on Bags.fm with a charity's share written into its fee split. At least 56% of the coin's shared trading fees go to a registered nonprofit, claimed on-chain and checkable by anyone on Solscan.
+GoodBags is charity fundraising infrastructure on Solana. You launch a coin on Bags.fm with a charity's share written into its fee split. 60% to 75% of the coin's shared trading fees go to a registered nonprofit, claimed on-chain and checkable by anyone on Solscan.
 
 ## How It Works
 
 1. **Pick a verified charity and launch your coin.**
-2. **The fee split is written on-chain at launch:** the charity, you as the creator, and a small buyback.
+2. **The fee split is written on-chain at launch:** the charity and you as the creator.
 3. **The charity claims its share on Bags.fm,** and every claim is public on Solscan.
 
 ## Fee Split
 
 Since Bags.fm's September 2026 change, the wallet that pays for a new coin's fee config (the deployer, which on GoodBags is the creator) receives 25% of the coin's shared fees. The GoodBags split covers the other 75%. Effective shares of a new coin's shared trading fees:
 
-| Creator donates | Charity | Creator (incl. 25% deployer share) | FYI buyback |
-|---|---|---|---|
-| 0% | 56.25% | 40% | 3.75% |
-| 25% | 60% | 36.25% | 3.75% |
-| 50% | 63.75% | 32.5% | 3.75% |
-| 75% | 67.5% | 28.75% | 3.75% |
-| 100% | 71.25% | 25% | 3.75% |
+| Creator donates | Charity | Creator (incl. 25% deployer share) |
+|---|---|---|
+| 0% | 60% | 40% |
+| 25% | 63.75% | 36.25% |
+| 50% | 67.5% | 32.5% |
+| 75% | 71.25% | 28.75% |
+| 100% | 75% | 25% |
 
-So the charity gets at least 56%, up to 71% if the creator donates their full share. Coins launched before September 2026 keep their original on-chain split (for example 75% charity, 5% buyback, 20% creator). The table is defined once in `shared/feeSplit.ts`.
+So the charity gets 60% to 75% of a new coin's shared trading fees, depending on how much of their share the creator donates. The table is defined once in `shared/feeSplit.ts`.
 
-The buyback share is reserved for FYI token buybacks. None have been executed yet.
+Coins keep the split written into their on-chain fee config at launch, and each coin's page shows it. Coins launched before September 2026 have, for example, 75% charity, 5% buyback and 20% creator; coins launched from then until 1.0.21 also had a buyback share, which new coins give to the charity instead.
 
 ## Features
 

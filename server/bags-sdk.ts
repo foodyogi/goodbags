@@ -493,7 +493,8 @@ export function getBagsSDK(): BagsSDK {
   return sdk;
 }
 
-// Buyback wallet that receives the 500 BPS buyback share in each fee split
+// Buyback wallet that was a claimer in coins launched before v1.0.21 (500 BPS). New launches don't
+// use it; it is only needed to read those older coins' on-chain splits.
 export function getPlatformWallet(): string {
   return EFFECTIVE_PLATFORM_WALLET;
 }
@@ -756,10 +757,10 @@ export interface FeeShareResult {
  * The BPS split values are stored in the token's on-chain program account and cannot be
  * modified after launch. This ensures permanent, trustless fee distribution.
  * 
- * Fee split model (1% total royalty stream = 10000 BPS):
- * - Charity: 7500 BPS base (75%) + donated creator share
- * - Buyback: 500 BPS fixed (5%)
- * - Creator: 2000 BPS base (20%) - donated amount
+ * Fee split model for new launches (shared/feeSplit.ts, 10000 BPS):
+ * - Charity: 8000 BPS base + donated creator share
+ * - Creator: 2000 BPS base - donated amount
+ * There is no buyback claimer: only the creator and the charity are written into the config.
  */
 export async function createFeeShareConfig(
   params: FeeShareConfigParams
@@ -778,18 +779,17 @@ export async function createFeeShareConfig(
   const feeSplit = computeFeeSplit(donateCreatorPercent);
   const { charityBps, buybackBps, creatorBps, donatedCreatorBps } = feeSplit;
   
-  // Validate BPS sum equals 10000
-  const totalBps = charityBps + buybackBps + creatorBps;
-  if (totalBps !== TOTAL_FEE_BPS) {
-    throw new Error(`Invalid fee split: ${charityBps} + ${buybackBps} + ${creatorBps} = ${totalBps}, expected ${TOTAL_FEE_BPS}`);
+  // Validate BPS sum equals 10000, split only between the creator and the charity
+  const totalBps = charityBps + creatorBps;
+  if (buybackBps !== 0 || totalBps !== TOTAL_FEE_BPS) {
+    throw new Error(`Invalid fee split: charity ${charityBps} + creator ${creatorBps} (+ buyback ${buybackBps}), expected ${TOTAL_FEE_BPS} between charity and creator`);
   }
   
-  console.log(`Bags SDK: Fee split - charity=${charityBps}, buyback=${buybackBps}, creator=${creatorBps}, donateCreatorPercent=${donateCreatorPercent}`);
+  console.log(`Bags SDK: Fee split - charity=${charityBps}, creator=${creatorBps}, donateCreatorPercent=${donateCreatorPercent}`);
   
   // Validate required public keys
   const tokenMintPubkey = validatePublicKey(params.tokenMint, "token mint");
   const creatorPubkey = validatePublicKey(params.creatorWallet, "creator wallet");
-  const platformPubkey = validatePublicKey(EFFECTIVE_PLATFORM_WALLET, "platform wallet");
   
   // Partner is optional - only include if ENABLE_PARTNER_REFERRAL is set
   // Partner config must exist on-chain for this to work (created via dev.bags.fm)
@@ -846,7 +846,6 @@ export async function createFeeShareConfig(
     // Build fee claimers - only add creator if they have BPS allocation
     addClaimer(creatorPubkey, creatorBps);
     addClaimer(charityWalletFromTwitter, charityBps);
-    addClaimer(platformPubkey, buybackBps);
   } else if (params.charityWallet) {
     // Direct wallet payout
     const charityPubkey = validatePublicKey(params.charityWallet, "charity wallet");
@@ -854,7 +853,6 @@ export async function createFeeShareConfig(
     // Build fee claimers - only add creator if they have BPS allocation
     addClaimer(creatorPubkey, creatorBps);
     addClaimer(charityPubkey, charityBps);
-    addClaimer(platformPubkey, buybackBps);
   } else {
     throw new Error("Either charityWallet or charityTwitterHandle is required");
   }

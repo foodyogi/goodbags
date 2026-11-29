@@ -5,17 +5,24 @@
  * for the 1% royalty stream. All fee split logic should use these functions
  * to prevent drift and ensure consistency across UI and server.
  * 
- * Fee Model:
- * - Total royalty: 1% of trade volume (10000 BPS)
- * - Base split: 0.75% charity (7500 BPS), 0.05% buyback (500 BPS), 0.20% creator (2000 BPS)
+ * Fee Model (the GoodBags split of a coin's fee config, 10000 BPS):
+ * - New launches (from v1.0.21): charity 8000 BPS, creator 2000 BPS, no buyback share.
+ *   The buyback share that earlier coins had now goes to the charity.
+ * - Coins launched before v1.0.21: charity 7500, buyback 500, creator 2000 (ORIGINAL_*).
+ *   Their split is on-chain and stored on their record; it is never rewritten.
  * - Creators can donate 0/25/50/75/100% of their share to charity
  */
 
-// Base BPS constants (out of 10000 = 1% total royalty)
-export const BASE_CHARITY_BPS = 7500;
-export const BASE_BUYBACK_BPS = 500;
+// Split for NEW launches (out of 10000 BPS)
+export const BASE_CHARITY_BPS = 8000;
+export const BASE_BUYBACK_BPS = 0;
 export const BASE_CREATOR_BPS = 2000;
 export const TOTAL_FEE_BPS = 10000;
+
+// Split of coins launched before v1.0.21, used only to read their records
+export const ORIGINAL_CHARITY_BPS = 7500;
+export const ORIGINAL_BUYBACK_BPS = 500;
+export const ORIGINAL_CREATOR_BPS = 2000;
 
 // Valid donation tier percentages
 export const DONATION_TIERS = [0, 25, 50, 75, 100] as const;
@@ -31,22 +38,29 @@ export interface FeeSplit {
   donatedCreatorBps: number;
 }
 
-/**
- * Compute the fee split for a given donation tier.
- * 
- * @param donatePercent - The percentage of creator's share to donate (0, 25, 50, 75, or 100)
- * @returns The computed BPS values for each recipient
- */
-export function computeFeeSplit(donatePercent: DonationTier): FeeSplit {
+function splitFor(donatePercent: DonationTier, charity: number, buyback: number, creator: number): FeeSplit {
   // Calculate how much of creator's base share is donated
-  const donatedCreatorBps = Math.round((donatePercent / 100) * BASE_CREATOR_BPS);
-  
+  const donatedCreatorBps = Math.round((donatePercent / 100) * creator);
   return {
-    charityBps: BASE_CHARITY_BPS + donatedCreatorBps,
-    buybackBps: BASE_BUYBACK_BPS, // Fixed, never changes
-    creatorBps: BASE_CREATOR_BPS - donatedCreatorBps,
+    charityBps: charity + donatedCreatorBps,
+    buybackBps: buyback,
+    creatorBps: creator - donatedCreatorBps,
     donatedCreatorBps,
   };
+}
+
+/**
+ * The fee split a NEW launch writes on-chain for a donation tier (no buyback share).
+ *
+ * @param donatePercent - The percentage of creator's share to donate (0, 25, 50, 75, or 100)
+ */
+export function computeFeeSplit(donatePercent: DonationTier): FeeSplit {
+  return splitFor(donatePercent, BASE_CHARITY_BPS, BASE_BUYBACK_BPS, BASE_CREATOR_BPS);
+}
+
+/** The split coins launched before v1.0.21 got for a tier (7500/500/2000 base). */
+export function computeOriginalFeeSplit(donatePercent: DonationTier): FeeSplit {
+  return splitFor(donatePercent, ORIGINAL_CHARITY_BPS, ORIGINAL_BUYBACK_BPS, ORIGINAL_CREATOR_BPS);
 }
 
 /**
@@ -85,8 +99,9 @@ export interface ClaimerSplit {
 
 /**
  * Map the claimers in a token's on-chain Bags fee config back to roles.
- * Launches add the creator, charity and buyback wallets (claimers with 0 BPS are left out),
- * so the charity is the one claimer that is neither the creator nor the buyback wallet.
+ * Launches add the creator and charity wallets, and coins launched before v1.0.21 also the buyback
+ * wallet (claimers with 0 BPS are left out), so the charity is the one claimer that is neither the
+ * creator nor the buyback wallet.
  * Returns null if the config doesn't have that shape or doesn't total 10000 BPS.
  */
 export function splitFromClaimers(
@@ -130,26 +145,30 @@ export function deriveTierFromBps(
   buybackBps: number | null | undefined,
   creatorBps: number | null | undefined
 ): DonationTier | null {
-  // Use defaults if null/undefined
-  const charity = charityBps ?? BASE_CHARITY_BPS;
-  const buyback = buybackBps ?? BASE_BUYBACK_BPS;
-  const creator = creatorBps ?? BASE_CREATOR_BPS;
-  
-  // Derive donated creator BPS from charity BPS
-  const donatedCreatorBps = Math.max(0, Math.min(BASE_CREATOR_BPS, charity - BASE_CHARITY_BPS));
-  
-  // Calculate approximate donation percentage
-  const rawDonatePct = (donatedCreatorBps / BASE_CREATOR_BPS) * 100;
-  
-  // Find the closest tier within tolerance
-  for (const tier of DONATION_TIERS) {
-    if (Math.abs(rawDonatePct - tier) <= TIER_SNAP_TOLERANCE) {
-      // Verify the computed split matches stored values
-      const computed = computeFeeSplit(tier);
-      if (computed.charityBps === charity && 
-          computed.buybackBps === buyback && 
-          computed.creatorBps === creator) {
-        return tier;
+  // Missing values are from before v1.0.21 (the columns default to the original split)
+  const charity = charityBps ?? ORIGINAL_CHARITY_BPS;
+  const buyback = buybackBps ?? ORIGINAL_BUYBACK_BPS;
+  const creator = creatorBps ?? ORIGINAL_CREATOR_BPS;
+
+  // A stored split matches either the current split or the original one
+  for (const [compute, baseCharity, baseCreator] of [
+    [computeFeeSplit, BASE_CHARITY_BPS, BASE_CREATOR_BPS],
+    [computeOriginalFeeSplit, ORIGINAL_CHARITY_BPS, ORIGINAL_CREATOR_BPS],
+  ] as const) {
+    // Derive donated creator BPS from charity BPS
+    const donatedCreatorBps = Math.max(0, Math.min(baseCreator, charity - baseCharity));
+    // Calculate approximate donation percentage
+    const rawDonatePct = (donatedCreatorBps / baseCreator) * 100;
+    // Find the closest tier within tolerance
+    for (const tier of DONATION_TIERS) {
+      if (Math.abs(rawDonatePct - tier) <= TIER_SNAP_TOLERANCE) {
+        // Verify the computed split matches stored values
+        const computed = compute(tier);
+        if (computed.charityBps === charity &&
+            computed.buybackBps === buyback &&
+            computed.creatorBps === creator) {
+          return tier;
+        }
       }
     }
   }
@@ -246,11 +265,13 @@ export const NEW_LAUNCH_SPLITS = DONATION_TIERS.map((tier) => ({
   ...effectiveSplitForNewLaunch(tier),
 }));
 
-/** Lowest and highest charity share for new launches, rounded down for copy ("at least 56%"). */
+/** Lowest and highest charity share for new launches (60 and 75), rounded down for copy. */
 export const NEW_LAUNCH_MIN_CHARITY_PERCENT = Math.floor(NEW_LAUNCH_SPLITS[0].charityPercent);
 export const NEW_LAUNCH_MAX_CHARITY_PERCENT = Math.floor(
   NEW_LAUNCH_SPLITS[NEW_LAUNCH_SPLITS.length - 1].charityPercent
 );
+/** "60% to 75%": the charity's share of a new coin's shared trading fees, Donate 0% to 100% */
+export const NEW_LAUNCH_CHARITY_RANGE = `${NEW_LAUNCH_MIN_CHARITY_PERCENT}% to ${NEW_LAUNCH_MAX_CHARITY_PERCENT}%`;
 
 /** Format a percentage without trailing zeros: 56.25 -> "56.25%", 40 -> "40%". */
 export function formatPercent(value: number): string {

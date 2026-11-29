@@ -4,7 +4,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Rocket, Heart, ShieldCheck, Utensils, ArrowRight } from "lucide-react";
 import { ThemedLogo } from "@/components/themed-logo";
 import { CHARITY_SHARE_UNAVAILABLE, useCharityShare } from "@/components/charity-share-earned";
-import { NEW_LAUNCH_MIN_CHARITY_PERCENT } from "@shared/feeSplit";
+import { NEW_LAUNCH_CHARITY_RANGE } from "@shared/feeSplit";
 
 function scrollToId(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
@@ -41,7 +41,7 @@ export function HeroSection() {
 
             <p className="text-lg text-muted-foreground max-w-xl" data-testid="text-hero-subhead">
               Launch a Solana coin on Bags.fm with a charity's share written into its fee split.
-              At least {NEW_LAUNCH_MIN_CHARITY_PERCENT}% of the coin's shared trading fees go to a registered
+              {NEW_LAUNCH_CHARITY_RANGE} of the coin's shared trading fees go to a registered
               nonprofit, claimed on-chain and checkable by anyone on Solscan.
             </p>
 
@@ -123,7 +123,7 @@ function ProofItem({
 
 const HOW_IT_WORKS_STEPS = [
   "Pick a verified charity and launch your coin.",
-  "The fee split is written on-chain at launch: the charity, you as the creator, and a small buyback.",
+  "The fee split is written on-chain at launch: the charity and you as the creator.",
   "The charity claims its share on Bags.fm, and every claim is public on Solscan.",
 ];
 

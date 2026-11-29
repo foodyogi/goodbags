@@ -23,7 +23,7 @@ import {
 import fyiLogo from "@assets/FYIlogo250x250_1768951459327.png";
 import fyiHeroImage from "@assets/IMG_1071_1768954416987.jpeg";
 import { FYI_CHARITY_WALLET, solscanUrl } from "@shared/solana";
-import { NEW_LAUNCH_MAX_CHARITY_PERCENT, NEW_LAUNCH_MIN_CHARITY_PERCENT } from "@shared/feeSplit";
+import { NEW_LAUNCH_CHARITY_RANGE } from "@shared/feeSplit";
 import {
   CHARITY_SHARE_LABEL,
   CHARITY_SHARE_UNAVAILABLE,
@@ -445,7 +445,7 @@ export default function FoodYogaInternational() {
                   <ul className="space-y-1 text-sm text-muted-foreground">
                     <li className="flex items-start gap-2">
                       <CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 flex-shrink-0" />
-                      <span>Coin creators can pick FYI to receive at least <strong>{NEW_LAUNCH_MIN_CHARITY_PERCENT}%</strong> of a new coin's shared trading fees, up to <strong>{NEW_LAUNCH_MAX_CHARITY_PERCENT}%</strong> if they donate their full creator share</span>
+                      <span>Coin creators can pick FYI to receive <strong>{NEW_LAUNCH_CHARITY_RANGE}</strong> of a new coin's shared trading fees, the higher figure if they donate their full creator share</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <CheckCircle2 className="h-4 w-4 text-green-500 mt-0.5 flex-shrink-0" />

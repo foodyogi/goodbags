@@ -1,6 +1,6 @@
 import { Card } from "@/components/ui/card";
 import { Heart } from "lucide-react";
-import { NEW_LAUNCH_SPLITS, formatPercent } from "@shared/feeSplit";
+import { NEW_LAUNCH_CHARITY_RANGE, NEW_LAUNCH_SPLITS, formatPercent } from "@shared/feeSplit";
 
 export function FeeTransparency() {
   return (
@@ -16,8 +16,8 @@ export function FeeTransparency() {
           </h2>
           <p className="text-muted-foreground max-w-2xl mx-auto">
             Bags.fm pays 25% of a coin's shared fees to the wallet that deploys it, which on GoodBags is the
-            creator. The GoodBags split covers the other 75%. This is the effective split a new coin gets
-            on-chain for each creator donation choice.
+            creator. The GoodBags split covers the other 75%. The charity gets {NEW_LAUNCH_CHARITY_RANGE} of a new
+            coin's shared trading fees, depending on how much of their share the creator donates.
           </p>
         </div>
 
@@ -29,7 +29,6 @@ export function FeeTransparency() {
                   <th className="text-left py-2 px-3 font-medium">Creator donates</th>
                   <th className="text-center py-2 px-3 font-medium">Charity</th>
                   <th className="text-center py-2 px-3 font-medium">Creator</th>
-                  <th className="text-center py-2 px-3 font-medium">FYI buyback</th>
                 </tr>
               </thead>
               <tbody>
@@ -40,7 +39,6 @@ export function FeeTransparency() {
                       {formatPercent(split.charityPercent)}
                     </td>
                     <td className="py-2 px-3 text-center">{formatPercent(split.creatorPercent)}</td>
-                    <td className="py-2 px-3 text-center">{formatPercent(split.buybackPercent)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -48,12 +46,9 @@ export function FeeTransparency() {
           </div>
 
           <div className="mt-6 pt-6 border-t border-border space-y-2 text-sm text-muted-foreground">
+            <p>The creator column includes the 25% deployer share.</p>
             <p>
-              The creator column includes the 25% deployer share. The buyback share is reserved for FYI token
-              buybacks. None have been executed yet.
-            </p>
-            <p>
-              Coins launched before September 2026 keep their original on-chain split, shown on each coin's page.
+              Coins launched before this split keep their original on-chain split, shown on each coin's page.
             </p>
           </div>
         </Card>

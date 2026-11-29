@@ -17,19 +17,16 @@ import {
   Shield, 
   Wallet,
   TrendingUp,
-  Building2,
   ArrowRight
 } from "lucide-react";
 import { ThemedLogo } from "@/components/themed-logo";
 import { buildFaqJsonLd, jsonLdScriptContent } from "@/lib/faq-jsonld";
 import {
-  NEW_LAUNCH_MAX_CHARITY_PERCENT,
-  NEW_LAUNCH_MIN_CHARITY_PERCENT,
+  NEW_LAUNCH_CHARITY_RANGE,
   NEW_LAUNCH_SPLITS,
   formatPercent,
 } from "@shared/feeSplit";
 
-const BUYBACK_PERCENT = formatPercent(NEW_LAUNCH_SPLITS[0].buybackPercent);
 const CREATOR_MAX = formatPercent(NEW_LAUNCH_SPLITS[0].creatorPercent);
 const CREATOR_MIN = formatPercent(NEW_LAUNCH_SPLITS[NEW_LAUNCH_SPLITS.length - 1].creatorPercent);
 
@@ -41,7 +38,7 @@ const faqCategories = [
     questions: [
       {
         question: "What is GoodBags?",
-        answer: `GoodBags is charity fundraising infrastructure on Solana, built on Bags.fm. You launch a coin with a charity's share written into its on-chain fee split. On a new coin, at least ${NEW_LAUNCH_MIN_CHARITY_PERCENT}% of the coin's shared trading fees go to the charity, which claims them on-chain.`
+        answer: `GoodBags is charity fundraising infrastructure on Solana, built on Bags.fm. You launch a coin with a charity's share written into its on-chain fee split. On a new coin, ${NEW_LAUNCH_CHARITY_RANGE} of the coin's shared trading fees go to the charity, which claims them on-chain.`
       },
       {
         question: "How do I get started?",
@@ -72,11 +69,11 @@ const faqCategories = [
     questions: [
       {
         question: "What is the fee split?",
-        answer: `On a new coin, Bags.fm pays 25% of the coin's shared trading fees to the wallet that deploys it, which on GoodBags is the creator. The GoodBags split covers the other 75%. The effective split is: at least ${NEW_LAUNCH_MIN_CHARITY_PERCENT}% to the charity (up to ${NEW_LAUNCH_MAX_CHARITY_PERCENT}% if the creator donates their full share), ${BUYBACK_PERCENT} reserved for FYI token buybacks, and ${CREATOR_MAX} down to ${CREATOR_MIN} to the creator, including the deployer share. The split is written into the coin's on-chain fee config at launch.`
+        answer: `On a new coin, Bags.fm pays 25% of the coin's shared trading fees to the wallet that deploys it, which on GoodBags is the creator. The GoodBags split covers the other 75%. The effective split is: ${NEW_LAUNCH_CHARITY_RANGE} to the charity (the higher figure if the creator donates their full share), and ${CREATOR_MAX} down to ${CREATOR_MIN} to the creator, including the deployer share. The split is written into the coin's on-chain fee config at launch.`
       },
       {
-        question: "Why do coins launched before September 2026 show a different split?",
-        answer: `In September 2026 Bags.fm started paying 25% of a coin's shared fees to the wallet that deploys it, for newly created fee configs. Coins launched before that, such as LEMONAID and CHDOGE, keep their original split of 75% charity, 5% buyback and 20% creator, with no deployer share. New coins get the effective split shown in the launch form, with at least ${NEW_LAUNCH_MIN_CHARITY_PERCENT}% to the charity. Each coin's page shows its own split.`,
+        question: "Why do older coins show a different split?",
+        answer: `Each coin keeps the split written into its on-chain fee config at launch, and its page shows that split. Coins launched before September 2026, such as LEMONAID and CHDOGE, have 75% charity, 5% buyback and 20% creator, with no deployer share (Bags.fm started paying 25% to the deployer that month). Coins launched after that, until GoodBags 1.0.21, also included a small buyback share. New coins have no buyback share: it now goes to the charity, which gets ${NEW_LAUNCH_CHARITY_RANGE}.`,
       },
       {
         question: "How do charities receive their share?",
@@ -178,25 +175,6 @@ const faqCategories = [
       {
         question: "How does charity approval work?",
         answer: "A charity that hasn't onboarded approves a coin before it is launched, using a secure link GoodBags emails to the charity's address; approving with an X account requires signing in with that exact account. The launch API refuses a coin for a charity that hasn't onboarded unless it comes from that approved request, by the same creator wallet, within 14 days, and only once. Coins launched for onboarded charities can be endorsed or denied afterwards by charity representatives signed in with the matching X handle, so no one can falsely claim a charity's endorsement."
-      }
-    ]
-  },
-  {
-    id: "fyi-token",
-    title: "FYI Token & Buyback",
-    icon: Building2,
-    questions: [
-      {
-        question: "What is the FYI token?",
-        answer: `FYI is Food Yoga International's token on Bags.fm. On new coins, ${BUYBACK_PERCENT} of shared trading fees is reserved for FYI token buybacks. None have been executed yet.`
-      },
-      {
-        question: "How does the buyback work?",
-        answer: "GoodBags has a buyback service that swaps SOL held in the buyback wallet for FYI through Jupiter once the wallet holds at least 0.015 SOL. The buyback share has not yet been claimed from the coins' fee configs, so the wallet is empty and no buybacks have been executed."
-      },
-      {
-        question: "Can I buy FYI tokens?",
-        answer: "FYI tokens can be traded on Bags.fm and Solana DEXs. The Buyback page shows the token's mint address."
       }
     ]
   }

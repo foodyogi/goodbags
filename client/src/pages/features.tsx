@@ -23,8 +23,7 @@ import {
 } from "lucide-react";
 import { ThemedLogo } from "@/components/themed-logo";
 import {
-  NEW_LAUNCH_MAX_CHARITY_PERCENT,
-  NEW_LAUNCH_MIN_CHARITY_PERCENT,
+  NEW_LAUNCH_CHARITY_RANGE,
   NEW_LAUNCH_SPLITS,
   formatPercent,
 } from "@shared/feeSplit";
@@ -57,10 +56,9 @@ const coreFeatures = [
   {
     icon: Coins,
     title: "Transparent Fee Split",
-    description: `On a new coin, at least ${NEW_LAUNCH_MIN_CHARITY_PERCENT}% of shared trading fees go to your chosen charity, up to ${NEW_LAUNCH_MAX_CHARITY_PERCENT}% if you donate your full creator share.`,
+    description: `On a new coin, ${NEW_LAUNCH_CHARITY_RANGE} of shared trading fees go to your chosen charity: the higher figure if you donate your full creator share.`,
     details: [
-      `Charity: ${formatPercent(NEW_LAUNCH_SPLITS[0].charityPercent)} to ${formatPercent(NEW_LAUNCH_SPLITS[NEW_LAUNCH_SPLITS.length - 1].charityPercent)} of shared fees`,
-      `FYI buyback: ${formatPercent(NEW_LAUNCH_SPLITS[0].buybackPercent)}, reserved for FYI token buybacks (none executed yet)`,
+      `Charity: ${NEW_LAUNCH_CHARITY_RANGE} of shared fees`,
       `Creator: ${formatPercent(NEW_LAUNCH_SPLITS[NEW_LAUNCH_SPLITS.length - 1].creatorPercent)} to ${formatPercent(NEW_LAUNCH_SPLITS[0].creatorPercent)}, including the 25% Bags.fm pays the deployer`,
       "The split is written into the coin's on-chain fee config at launch"
     ],
@@ -166,7 +164,6 @@ const securityFeatures = [
     description: "Everything is verifiable on the Solana blockchain.",
     details: [
       "Every charity fee claim listed with its Solscan transaction",
-      "Buyback page shows that no buybacks have been executed yet",
       "Every charity wallet verified server-side",
       "Audit logs for all platform actions"
     ],
@@ -180,13 +177,6 @@ const advancedFeatures = [
     description: "Charities can claim their share with their X account through the Bags.fm claim system, no wallet setup required.",
     color: "text-blue-500",
     bgColor: "bg-blue-500/10",
-  },
-  {
-    icon: Zap,
-    title: "FYI Buyback Share",
-    description: "A share of each coin's fees is reserved for FYI token buybacks. None have been executed yet.",
-    color: "text-yellow-500",
-    bgColor: "bg-yellow-500/10",
   },
   {
     icon: Code,

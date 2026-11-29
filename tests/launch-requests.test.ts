@@ -288,7 +288,6 @@ test("the review shows the coin and exactly the launch form's split wording", as
     lines: [
       { label: "Charity", percent: formatPercent(split.charityPercent) },
       { label: "You (creator, including the 25% deployer share)", percent: formatPercent(split.creatorPercent) },
-      { label: "FYI buyback (reserved, none executed yet)", percent: formatPercent(split.buybackPercent) },
     ],
     deployerNote: SPLIT_COPY.deployerNote,
   });
@@ -534,7 +533,7 @@ test("the permission email quotes the launch form's split and escapes the creato
 
 test("the launch form shows its split from the same shared wording", () => {
   const form = readFileSync(new URL("../client/src/components/token-launch-form.tsx", import.meta.url), "utf8");
-  for (const key of ["intro", "charity", "creator", "buyback", "deployerNote"]) assert.ok(form.includes(`{SPLIT_COPY.${key}}`), key);
+  for (const key of ["intro", "charity", "creator", "deployerNote"]) assert.ok(form.includes(`{SPLIT_COPY.${key}}`), key);
 });
 
 // ---- Admin: unstick requests the charity was never emailed ----

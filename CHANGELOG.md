@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.21
+
+- Fee split for NEW launches (approved by the founder): the 3.75% buyback share now goes to the charity. The GoodBags split is charity 8000 BPS plus any donated creator share, creator 2000 BPS minus it, and no buyback claimer (BPS total 10000 between the two). With Bags.fm's 25% deployer share, the charity gets 60% (Donate 0%) to 75% (Donate 100%) of a new coin's shared trading fees; the creator's share at every tier is exactly as before (40% down to 25%). New fee-share configs list only the creator and the charity.
+- Coins launched before this keep their on-chain split. Their records are not rewritten, and token pages, the charity portal and verified totals show each coin's own stored split; the buyback line appears only on coins that have one. Older tiers are still recognised (`computeOriginalFeeSplit`). Fix: the charity portal showed a stored 0 BPS share as the default (`||` instead of `??`).
+- The new figures come from `shared/feeSplit.ts` (`NEW_LAUNCH_CHARITY_RANGE`, "60% to 75%") on the homepage hero and fee table, launch form and its tiers, How It Works, Features, FAQ (and its JSON-LD), Terms, the Food Yoga International page, the charity invite email text and the charity permission email; the static crawler HTML and the README are checked against it by tests.
+- GoodBags is no longer tied to the $FYI token (launched directly on Bags.fm, with fees going to the founder's personal wallet): removed the FYI Buyback Dashboard page and footer link, the homepage's featured $FYI card and its `/api/config/featured-project` endpoint, the $FYI fee disclosure, the "Jupiter (Buyback Swaps)" footer link, all FYI buyback copy, the buyback service and its scheduled job, `/api/buyback/stats`, `/api/buyback/history` and `/api/admin/buyback/execute`, the `@jup-ag/api` dependency, and the unused FYI constants. Food Yoga International stays a normal onboarded charity with its own wallet. The `buybacks` table and `buyback_bps` column are kept, unused, so no migration is needed.
+- No change to Test Mode, the creator's share, the 25% Bags.fm deployer share, or how already-launched coins are recorded.
+
 ## 1.0.20
 
 - Admin: a search box at the top of the charity page filters the Awaiting Approval, Pending Verification, Approved, Launch requests, Merged and Excluded lists as you type (debounced, case-insensitive). It matches charity name, id, X handle, website, email and EIN (with or without the dash), and for launch requests also the coin name, ticker and creator wallet. It shows a count such as "12 of 296" and a Clear button, and the search stays when you switch tabs. Tab counts show the filtered numbers.

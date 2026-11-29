@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import type { Buyback, Charity, LaunchedToken } from "../shared/schema";
-import { toPublicBuyback, toPublicCharity, toPublicToken } from "../shared/public";
+import type { Charity, LaunchedToken } from "../shared/schema";
+import { toPublicCharity, toPublicToken } from "../shared/public";
 import { isCharityOnboarded } from "../shared/charities";
 import { FYI_CHARITY_WALLET } from "../shared/solana";
 
@@ -105,11 +105,6 @@ test("public token responses drop the charity email and admin notes", () => {
   assert.ok(!("anomalyAcknowledgedAt" in output));
   assert.equal(output.hasCharityEmail, true);
   assert.equal(output.mintAddress, tokenRow.mintAddress);
-});
-
-test("public buyback history drops error details", () => {
-  const output = toPublicBuyback({ id: "b1", errorMessage: "https://rpc.example/?api-key=SECRET failed" } as Buyback) as Record<string, unknown>;
-  assert.ok(!("errorMessage" in output));
 });
 
 test("public routes never send raw charity, token or buyback rows", () => {

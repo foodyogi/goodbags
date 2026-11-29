@@ -10,7 +10,6 @@ export const SITEMAP_STATIC_ROUTES = [
   "/faq",
   "/charities",
   "/food-yoga-international",
-  "/buyback",
   "/terms",
 ];
 

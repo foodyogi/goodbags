@@ -1,9 +1,9 @@
 /**
  * Public (unauthenticated) API shapes. Each serializer copies an explicit allowlist of
  * fields, so new or sensitive columns (verification tokens, nonces, applicant emails,
- * EINs, admin notes, error details) are never exposed by default.
+ * EINs, admin notes) are never exposed by default.
  */
-import type { Buyback, Charity, LaunchedToken } from "./schema";
+import type { Charity, LaunchedToken } from "./schema";
 import { isCharityOnboarded } from "./charities";
 
 function pick<T extends object, K extends keyof T>(row: T, keys: readonly K[]): Pick<T, K> {
@@ -76,20 +76,4 @@ export type PublicToken = Pick<LaunchedToken, (typeof PUBLIC_TOKEN_FIELDS)[numbe
 
 export function toPublicToken(token: LaunchedToken): PublicToken {
   return { ...pick(token, PUBLIC_TOKEN_FIELDS), hasCharityEmail: !!token.charityEmail };
-}
-
-// Excludes errorMessage, which can contain RPC URLs or upstream error details
-export const PUBLIC_BUYBACK_FIELDS = [
-  "id",
-  "solAmount",
-  "fyiAmount",
-  "transactionSignature",
-  "status",
-  "executedAt",
-] as const satisfies readonly (keyof Buyback)[];
-
-export type PublicBuyback = Pick<Buyback, (typeof PUBLIC_BUYBACK_FIELDS)[number]>;
-
-export function toPublicBuyback(buyback: Buyback): PublicBuyback {
-  return pick(buyback, PUBLIC_BUYBACK_FIELDS);
 }

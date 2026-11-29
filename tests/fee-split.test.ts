@@ -5,6 +5,8 @@ import {
   TOTAL_FEE_BPS,
   charityShareLamports,
   computeFeeSplit,
+  computeOriginalFeeSplit,
+  deriveTierFromBps,
   resolveDonationTier,
   splitFromClaimers,
   type FeeClaimer,
@@ -16,7 +18,17 @@ const CREATOR = "8UjmkVVLqBrrMsRkcBWQadQWCzWgWaHnxztwhJ1c8RTP";
 const CHARITY = "3psK7Pga1yoEhiMVdEjHrpNvEZiLvHwytrntFqRwwsUr";
 const BUYBACK = "8pgMzffWjeuYvjYQkyfvWpzKWQDvjXAm4iQB1auvQZH8";
 
+// New launches: no buyback share, the creator's BPS as before
 const EXPECTED: Record<number, { charityBps: number; buybackBps: number; creatorBps: number }> = {
+  0: { charityBps: 8000, buybackBps: 0, creatorBps: 2000 },
+  25: { charityBps: 8500, buybackBps: 0, creatorBps: 1500 },
+  50: { charityBps: 9000, buybackBps: 0, creatorBps: 1000 },
+  75: { charityBps: 9500, buybackBps: 0, creatorBps: 500 },
+  100: { charityBps: 10000, buybackBps: 0, creatorBps: 0 },
+};
+
+// Coins launched before 1.0.21
+const ORIGINAL: Record<number, { charityBps: number; buybackBps: number; creatorBps: number }> = {
   0: { charityBps: 7500, buybackBps: 500, creatorBps: 2000 },
   25: { charityBps: 8000, buybackBps: 500, creatorBps: 1500 },
   50: { charityBps: 8500, buybackBps: 500, creatorBps: 1000 },
@@ -35,15 +47,32 @@ function claimersFor(tier: (typeof DONATION_TIERS)[number]): FeeClaimer[] {
 }
 
 for (const tier of DONATION_TIERS) {
-  test(`tier ${tier}%: selected tier is used, totals 10000, buyback stays 500`, () => {
+  test(`tier ${tier}%: selected tier is used, totals 10000 between charity and creator, no buyback`, () => {
     assert.equal(resolveDonationTier(tier), tier);
     const split = computeFeeSplit(tier);
     assert.deepEqual(
       { charityBps: split.charityBps, buybackBps: split.buybackBps, creatorBps: split.creatorBps },
       EXPECTED[tier]
     );
-    assert.equal(split.charityBps + split.buybackBps + split.creatorBps, TOTAL_FEE_BPS);
-    assert.equal(split.buybackBps, 500);
+    assert.equal(split.charityBps + split.creatorBps, TOTAL_FEE_BPS);
+    assert.equal(split.buybackBps, 0);
+    assert.equal(split.creatorBps, ORIGINAL[tier].creatorBps, "creator's BPS unchanged");
+    // The new config has no buyback claimer at all
+    assert.ok(!claimersFor(tier).some((c) => c.wallet === BUYBACK));
+  });
+
+  test(`tier ${tier}%: a coin launched before 1.0.21 keeps its original split and tier`, () => {
+    const original = computeOriginalFeeSplit(tier);
+    assert.deepEqual({ charityBps: original.charityBps, buybackBps: original.buybackBps, creatorBps: original.creatorBps }, ORIGINAL[tier]);
+    assert.equal(deriveTierFromBps(original.charityBps, original.buybackBps, original.creatorBps), tier);
+    assert.equal(deriveTierFromBps(EXPECTED[tier].charityBps, EXPECTED[tier].buybackBps, EXPECTED[tier].creatorBps), tier);
+    // Read back from an old coin's on-chain claimers (with the buyback wallet)
+    const claimers = [
+      { wallet: CREATOR, bps: original.creatorBps },
+      { wallet: CHARITY, bps: original.charityBps },
+      { wallet: BUYBACK, bps: original.buybackBps },
+    ].filter((c) => c.bps > 0);
+    assert.deepEqual(splitFromClaimers(claimers, CREATOR, BUYBACK), { charityWallet: CHARITY, ...ORIGINAL[tier] });
   });
 
   test(`tier ${tier}%: split read back from on-chain claimers equals the split launched`, () => {

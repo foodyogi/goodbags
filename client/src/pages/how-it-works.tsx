@@ -162,21 +162,6 @@ export default function HowItWorksPage() {
                 
                 <div className="flex items-center justify-between p-4 rounded-lg bg-muted/30">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-500 dark:bg-blue-600">
-                      <TrendingUp className="h-5 w-5 text-white" />
-                    </div>
-                    <div>
-                      <p className="font-medium">FYI Buyback</p>
-                      <p className="text-sm text-muted-foreground">Reserved for FYI token buybacks. None have been executed yet.</p>
-                    </div>
-                  </div>
-                  <Badge className="text-lg px-4 py-1 bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20">
-                    {formatPercent(NO_DONATION.buybackPercent)}
-                  </Badge>
-                </div>
-                
-                <div className="flex items-center justify-between p-4 rounded-lg bg-muted/30">
-                  <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-500 dark:bg-green-600">
                       <User className="h-5 w-5 text-white" />
                     </div>
@@ -192,8 +177,8 @@ export default function HowItWorksPage() {
 
                 <div className="flex items-center justify-center p-3 rounded-lg bg-muted/50">
                   <p className="text-sm text-muted-foreground text-center">
-                    Coins launched before September 2026 keep their original on-chain split with no deployer share,
-                    for example 75% charity, 5% buyback and 20% creator.
+                    Coins launched earlier keep their original on-chain split, shown on each coin's page. Before
+                    September 2026 that was, for example, 75% charity, 5% buyback and 20% creator, with no deployer share.
                   </p>
                 </div>
               </div>
@@ -210,7 +195,6 @@ export default function HowItWorksPage() {
                       <tr className="border-b border-border">
                         <th className="text-left py-2 px-3 font-medium">Creator Donates</th>
                         <th className="text-center py-2 px-3 font-medium text-pink-600 dark:text-pink-400">Charity</th>
-                        <th className="text-center py-2 px-3 font-medium">Buyback</th>
                         <th className="text-center py-2 px-3 font-medium text-green-600 dark:text-green-400">Creator</th>
                       </tr>
                     </thead>
@@ -219,7 +203,6 @@ export default function HowItWorksPage() {
                         <tr key={tier.tier} className={index % 2 === 0 ? "bg-muted/20" : ""}>
                           <td className="py-2 px-3 font-medium">{tier.tier}%</td>
                           <td className="py-2 px-3 text-center text-pink-600 dark:text-pink-400">{formatPercent(tier.charityPercent)}</td>
-                          <td className="py-2 px-3 text-center text-muted-foreground">{formatPercent(tier.buybackPercent)}</td>
                           <td className="py-2 px-3 text-center text-green-600 dark:text-green-400">{formatPercent(tier.creatorPercent)}</td>
                         </tr>
                       ))}
@@ -243,7 +226,7 @@ export default function HowItWorksPage() {
               <p className="text-muted-foreground mb-4">
                 If a new coin earns 1 SOL in shared trading fees and the creator donated 75% of their share:
               </p>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div className="p-3 rounded-lg bg-background/50 text-center">
                   <p className="text-xs text-muted-foreground mb-1">Shared fees</p>
                   <p className="font-bold text-lg">1 SOL</p>
@@ -251,10 +234,6 @@ export default function HowItWorksPage() {
                 <div className="p-3 rounded-lg bg-pink-500/10 text-center">
                   <p className="text-xs text-pink-600 dark:text-pink-400 mb-1">Charity receives</p>
                   <p className="font-bold text-lg text-pink-600 dark:text-pink-400">{sol(EXAMPLE.charityPercent)}</p>
-                </div>
-                <div className="p-3 rounded-lg bg-blue-500/10 text-center">
-                  <p className="text-xs text-blue-600 dark:text-blue-400 mb-1">FYI Buyback</p>
-                  <p className="font-bold text-lg text-blue-600 dark:text-blue-400">{sol(EXAMPLE.buybackPercent)}</p>
                 </div>
                 <div className="p-3 rounded-lg bg-green-500/10 text-center">
                   <p className="text-xs text-green-600 dark:text-green-400 mb-1">Creator receives (incl. deployer share)</p>

@@ -148,9 +148,9 @@ export const launchedTokens = pgTable("launched_tokens", {
   isTest: boolean("is_test").default(false),
   // Per-token fee split configuration (stored at launch time for historical accuracy)
   // BPS values represent split of the 1% royalty stream (10000 BPS = 100% of the 1%)
-  // Defaults match current fee model: 75% charity, 5% buyback, 20% creator
+  // Column defaults are the split of coins launched before v1.0.21; launches always store their own
   charityBps: integer("charity_bps").notNull().default(7500), // Default: 75% to charity (7500 BPS)
-  buybackBps: integer("buyback_bps").notNull().default(500),  // Default: 5% to FYI buyback (500 BPS)
+  buybackBps: integer("buyback_bps").notNull().default(500),  // 0 for coins launched from v1.0.21 (no buyback share)
   creatorBps: integer("creator_bps").notNull().default(2000), // Default: 20% to creator (2000 BPS)
   donateCreatorShare: boolean("donate_creator_share").notNull().default(false), // Legacy: if true, creator donated 100%
   // Normalized donation tier (0, 25, 50, 75, 100) - null means custom or unknown
@@ -216,7 +216,8 @@ export const donations = pgTable("donations", {
   donatedAt: timestamp("donated_at").defaultNow().notNull(),
 });
 
-// FYI token buyback tracking
+// Buyback records from before v1.0.21. No longer written or served (the buyback service was
+// removed); the table is kept so no migration is needed.
 export const buybacks = pgTable("buybacks", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   solAmount: decimal("sol_amount", { precision: 18, scale: 9 }).notNull(),
@@ -303,55 +304,30 @@ export type Buyback = typeof buybacks.$inferSelect;
 export type TokenLaunchForm = z.infer<typeof tokenLaunchFormSchema>;
 export type CharityApplication = z.infer<typeof charityApplicationSchema>;
 
-// Fee constants - 1% total fee (royalty stream from Bags.fm)
-// NEW Split: 0.75% charity + 0.05% FYI buyback + 0.20% creator = 1% total
-// Creator can donate 0%, 25%, 50%, 75%, or 100% of their 20% share to charity
-export const CHARITY_FEE_PERCENTAGE = 0.75; // 0.75% to charity (default)
-export const BUYBACK_FEE_PERCENTAGE = 0.05; // 0.05% to FYI buyback
-export const CREATOR_FEE_PERCENTAGE = 0.20; // 0.20% to token creator
-export const TOTAL_FEE_PERCENTAGE = 1; // Total: 1%
+// The fee split for new launches lives in shared/feeSplit.ts (no buyback share from v1.0.21).
 
-// DEPRECATED: Legacy constant kept for backward compatibility only
-// New code should use BUYBACK_FEE_PERCENTAGE (0.05%) instead
-// TODO: Remove once all references are updated
-export const PLATFORM_FEE_PERCENTAGE = BUYBACK_FEE_PERCENTAGE;
-
-// Platform wallet for collecting platform fees (FYI buyback)
+// Buyback wallet that was a fee claimer on coins launched before v1.0.21. New launches don't use it;
+// it is only needed to read those older coins' on-chain splits.
 // In production, set PLATFORM_WALLET_ADDRESS environment variable
 // For devnet/testing, using a valid test wallet address
 export const PLATFORM_WALLET = "So1iMpaCTFee1111111111111111111111111111111" as const;
 
-// Fee distribution in basis points (must total 10000 BPS = 100% of the 1% royalty stream)
-// This represents the split of collected fees, not the fee rate
-// DEFAULT: Charity: 75%, Buyback: 5%, Creator: 20%
-export const CHARITY_FEE_BPS = 7500; // 75% of fees go to charity
-export const BUYBACK_FEE_BPS = 500; // 5% of fees go to FYI buyback
-export const CREATOR_FEE_BPS = 2000; // 20% of fees go to creator
+// Split of coins launched before v1.0.21 (7500/500/2000 BPS): the fallback when a stored token
+// record has no split. New launches always store their own on-chain split (shared/feeSplit.ts).
+export const CHARITY_FEE_BPS = 7500;
+export const BUYBACK_FEE_BPS = 500;
+export const CREATOR_FEE_BPS = 2000;
 export const TOTAL_FEE_BPS = 10000; // Must equal 10000 (100%)
 
 // Creator donation presets (as percentages of creator share)
 export const CREATOR_DONATION_PRESETS = [0, 25, 50, 75, 100] as const;
 export type CreatorDonationPercent = typeof CREATOR_DONATION_PRESETS[number];
 
-// Legacy constant for backward compatibility (old tokens used different splits)
-export const PLATFORM_FEE_BPS = 2500; // DEPRECATED: Old platform fee, kept for backward compat
-export const LEGACY_CHARITY_BPS = 7500; // Old tokens: 75% charity
-export const LEGACY_BUYBACK_BPS = 2500; // Old tokens: 25% buyback (pre-creator split)
-export const LEGACY_CREATOR_BPS = 0; // Old tokens: 0% creator
-
 // Partner referral wallet for earning Bags.fm credits
-// PARTNER_WALLET is used in SDK's createBagsFeeShareConfig as the partner PublicKey
-// Referral credits go to buyback wallet for automatic FYI token purchases
+// PARTNER_WALLET is used in SDK's createBagsFeeShareConfig as the partner PublicKey (only when
+// ENABLE_PARTNER_REFERRAL is set)
 export const PARTNER_WALLET = "8pgMzffWjeuYvjYQkyfvWpzKWQDvjXAm4iQB1auvQZH8" as const;
 export const PARTNER_REF = "goodbags" as const;
-
-// Featured impact project - existing FYI token on Bags.fm
-// Token mint is loaded from environment variable to satisfy security scanners
-export const FEATURED_IMPACT_PROJECT = {
-  name: "Food Yoga International",
-  description: "Supporting plant-based meals for the hungry worldwide",
-  category: "hunger",
-} as const;
 
 // Vetted charities - verified nonprofits with X accounts for Bags.fm claim payouts
 // NOTE: All charities verified via their official X accounts and registration records

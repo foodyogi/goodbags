@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   FYI_CHARITY_WALLET,
-  FYI_COIN_FEE_WALLET,
-  FYI_TOKEN_MINT,
   SOLANA_CLUSTER,
   isValidSolanaPublicKey,
   isValidTxSignature,
@@ -19,13 +17,8 @@ test("explorer URLs target mainnet with no cluster param", () => {
   assert.equal(solscanUrl("token", "abc"), "https://solscan.io/token/abc");
 });
 
-test("FYI mint is the full mainnet mint", () => {
-  assert.equal(FYI_TOKEN_MINT, "N1WughP83SzwbcYRrfD7n34T4VtAq8bi3pbGKgvBAGS");
-});
-
-test("FYI wallets: charity wallet and founder-managed $FYI coin fee wallet are distinct", () => {
+test("Food Yoga International is a normal onboarded charity with its own wallet", () => {
   assert.equal(FYI_CHARITY_WALLET, "3psK7Pga1yoEhiMVdEjHrpNvEZiLvHwytrntFqRwwsUr");
-  assert.equal(FYI_COIN_FEE_WALLET, "8UjmkVVLqBrrMsRkcBWQadQWCzWgWaHnxztwhJ1c8RTP");
   const fyi = VETTED_CHARITIES.find((c) => c.id === "food-yoga-international");
   assert.equal(fyi?.wallet, FYI_CHARITY_WALLET);
   assert.equal(fyi?.twitterHandle, "fflglobal");

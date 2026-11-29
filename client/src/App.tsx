@@ -26,7 +26,6 @@ import CharityApply from "@/pages/charity-apply";
 import AdminCharities from "@/pages/admin-charities";
 import CharityTokenApproval from "@/pages/charity-token-approval";
 import CharitiesPage from "@/pages/charities";
-import BuybackPage from "@/pages/buyback";
 import HowItWorksPage from "@/pages/how-it-works";
 import FeaturesPage from "@/pages/features";
 import FoodYogaInternational from "@/pages/food-yoga-international";
@@ -56,7 +55,6 @@ function MainRouter() {
       <Route path="/charities/apply" component={CharityApply} />
       <Route path="/charities/:id/confirm-x" component={CharityConfirmX} />
       <Route path="/verify/email/:token" component={VerifyEmailPage} />
-      <Route path="/buyback" component={BuybackPage} />
       <Route path="/how-it-works" component={HowItWorksPage} />
       <Route path="/features" component={FeaturesPage} />
       <Route path="/help" component={HelpPage} />

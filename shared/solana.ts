@@ -13,22 +13,15 @@ export type SolanaCluster = "mainnet-beta" | "devnet" | "testnet";
 
 export const SOLANA_CLUSTER = "mainnet-beta" as SolanaCluster;
 
-// Food Yoga International (FYI) token mint on Bags.fm (mainnet)
-// Must match FEATURED_TOKEN_MINT, which the server buyback service reads
-export const FYI_TOKEN_MINT = "N1WughP83SzwbcYRrfD7n34T4VtAq8bi3pbGKgvBAGS";
-
 export function solscanUrl(type: "tx" | "account" | "token", id: string): string {
   const url = `https://solscan.io/${type}/${id}`;
   return SOLANA_CLUSTER === "mainnet-beta" ? url : `${url}?cluster=${SOLANA_CLUSTER}`;
 }
 
 // Food Yoga International charity wallet: the @fflglobal Bags.fm wallet that
-// receives FYI's charity share of GoodBags token royalties
+// receives Food Yoga International's charity share of GoodBags coins' fees
 export const FYI_CHARITY_WALLET = "3psK7Pga1yoEhiMVdEjHrpNvEZiLvHwytrntFqRwwsUr";
 
-// Bags.fm wallet managed by founder Paul Rodney Turner. Receives creator fees
-// and the fees of the separate $FYI coin. NOT the charity recipient.
-export const FYI_COIN_FEE_WALLET = "8UjmkVVLqBrrMsRkcBWQadQWCzWgWaHnxztwhJ1c8RTP";
 
 // A Solana public key: base58 that decodes to exactly 32 bytes.
 // Use this wherever a wallet is saved or written into a fee split.

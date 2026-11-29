@@ -34,9 +34,9 @@ import {
   effectiveSplitFromBps,
   formatPercent,
   hasDeployerShare,
-  BASE_CHARITY_BPS,
-  BASE_BUYBACK_BPS,
-  BASE_CREATOR_BPS,
+  ORIGINAL_CHARITY_BPS,
+  ORIGINAL_BUYBACK_BPS,
+  ORIGINAL_CREATOR_BPS,
 } from "@shared/feeSplit";
 import { CommunityImpact } from "@/components/community-impact";
 import { SocialShare } from "@/components/social-share";
@@ -453,10 +453,10 @@ export default function TokenDetailPage() {
               <div className="space-y-3">
                 {/* Show per-token split if available, otherwise use defaults */}
                 {(() => {
-                  // Use stored BPS values with fallback to base constants
-                  const charityBps = token.charityBps ?? BASE_CHARITY_BPS;
-                  const buybackBps = token.buybackBps ?? BASE_BUYBACK_BPS;
-                  const creatorBps = token.creatorBps ?? BASE_CREATOR_BPS;
+                  // The coin's own stored on-chain split; a record without one is from before v1.0.21
+                  const charityBps = token.charityBps ?? ORIGINAL_CHARITY_BPS;
+                  const buybackBps = token.buybackBps ?? ORIGINAL_BUYBACK_BPS;
+                  const creatorBps = token.creatorBps ?? ORIGINAL_CREATOR_BPS;
                   const derivedTier = deriveTierFromBps(charityBps, buybackBps, creatorBps);
                   const hasAnomaly = isBpsAnomaly(charityBps, buybackBps, creatorBps);
                   const tierLabel = getTierLabel(derivedTier);
@@ -485,15 +485,18 @@ export default function TokenDetailPage() {
                           {formatPercent(split.charityPercent)}
                         </Badge>
                       </div>
-                      <div className="flex justify-between items-center">
-                        <div className="flex items-center gap-2">
-                          <TrendingUp className="h-4 w-4 text-blue-500" />
-                          <span className="text-sm">FYI Buyback</span>
+                      {/* Only coins launched before v1.0.21 have a buyback share; new coins give it to the charity */}
+                      {split.buybackPercent > 0 && (
+                        <div className="flex justify-between items-center" data-testid="row-legacy-buyback">
+                          <div className="flex items-center gap-2">
+                            <TrendingUp className="h-4 w-4 text-blue-500" />
+                            <span className="text-sm">Buyback share (set at launch)</span>
+                          </div>
+                          <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/20">
+                            {formatPercent(split.buybackPercent)}
+                          </Badge>
                         </div>
-                        <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/20">
-                          {formatPercent(split.buybackPercent)}
-                        </Badge>
-                      </div>
+                      )}
                       {split.creatorPercent > 0 && (
                         <div className="flex justify-between items-center">
                           <div className="flex items-center gap-2">

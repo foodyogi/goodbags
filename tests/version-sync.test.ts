@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -23,7 +23,8 @@ test("no other surface carries a different app version", () => {
   const files = execSync("git ls-files", { cwd: root, encoding: "utf8" })
     .split("\n")
     .filter((f) => /\.(ts|tsx|js|html|md|txt|json)$/.test(f))
-    .filter((f) => !/^(package(-lock)?\.json|CHANGELOG\.md|migrations\/|patches\/|tests\/)/.test(f));
+    .filter((f) => !/^(package(-lock)?\.json|CHANGELOG\.md|migrations\/|patches\/|tests\/)/.test(f))
+    .filter((f) => existsSync(new URL(`../${f}`, import.meta.url))); // tracked but deleted in the working tree
   const label = /(?:APP_VERSION|softwareVersion|GoodBags v|Version:?)\s*[=:]?\s*["'`]?v?(\d+\.\d+\.\d+)/gi;
   const stale: string[] = [];
   for (const file of files) {

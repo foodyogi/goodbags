@@ -5,9 +5,6 @@ import {
   CHARITY_FEE_BPS,
   BUYBACK_FEE_BPS,
   CREATOR_FEE_BPS,
-  LEGACY_CHARITY_BPS,
-  LEGACY_BUYBACK_BPS,
-  LEGACY_CREATOR_BPS,
   tokenLaunchFormSchema,
   charityApplicationSchema,
   CHARITY_STATUS,
@@ -32,7 +29,7 @@ import { registerCharityOnboardingRoutes } from "./charity-onboarding";
 import { isCharityOnboarded } from "@shared/charities";
 import { normalizeXHandle } from "@shared/x-handle";
 import { EXCLUDED_ORGANIZATION_MESSAGE, isExcludedOrganization, withoutExcludedOrganizations } from "@shared/excluded-organizations";
-import { toPublicBuyback, toPublicCharity, toPublicToken } from "@shared/public";
+import { toPublicCharity, toPublicToken } from "@shared/public";
 import { z } from "zod";
 import { randomUUID, randomBytes, timingSafeEqual } from "crypto";
 import * as bagsSDK from "./bags-sdk";
@@ -41,7 +38,6 @@ import bs58Pkg from "bs58";
 // Handle ESM/CommonJS interop for bs58
 const bs58 = (bs58Pkg as any).default ?? bs58Pkg;
 import nacl from "tweetnacl";
-import * as buybackService from "./buyback-service";
 import { sendCharityApprovalEmail, generateApprovalLink, sendCharityVerificationEmail } from "./email-service";
 import {
   EMAIL_NOT_SENT_MESSAGE,
@@ -263,8 +259,6 @@ export async function registerRoutes(
   
   // The charity seed runs in runStartupTasks() after the server is listening
   
-  // Initialize buyback service (auto-buys FYI with platform fees)
-  buybackService.initBuybackService();
   
   // Register object storage routes for image uploads
   registerObjectStorageRoutes(app, { rateLimit: rateLimitMiddleware(10) });
@@ -407,23 +401,6 @@ export async function registerRoutes(
       console.error("Update profile error:", error);
       res.status(500).json({ error: "Failed to update profile" });
     }
-  });
-
-  // === CONFIG ENDPOINTS ===
-  
-  // Get featured project config (token mint loaded from env var)
-  app.get("/api/config/featured-project", (req, res) => {
-    const tokenMint = process.env.FEATURED_TOKEN_MINT;
-    if (!tokenMint) {
-      return res.status(500).json({ error: "Featured project not configured" });
-    }
-    res.json({
-      name: "Food Yoga International",
-      tokenMint,
-      bagsUrl: `https://bags.fm/${tokenMint}`,
-      description: "Supporting plant-based meals for the hungry worldwide",
-      category: "hunger",
-    });
   });
 
   // === CHARITY ENDPOINTS ===
@@ -1087,9 +1064,10 @@ export async function registerRoutes(
         launchedAt: token.launchedAt,
         charityName: charityData.name,
         charityTwitterHandle: charityData.twitterHandle || "",
-        charityBps: token.charityBps || 7500,
-        buybackBps: token.buybackBps || 500,
-        creatorBps: token.creatorBps || 2000,
+        // The token's stored on-chain split (0 is a real value: new coins have no buyback share)
+        charityBps: token.charityBps ?? 7500,
+        buybackBps: token.buybackBps ?? 500,
+        creatorBps: token.creatorBps ?? 2000,
         charityApprovalStatus: token.charityApprovalStatus,
       });
     } catch (error) {
@@ -2578,30 +2556,6 @@ export async function registerRoutes(
     }
   });
 
-  // === BUYBACK ENDPOINTS ===
-
-  // Get buyback stats (public)
-  app.get("/api/buyback/stats", async (req, res) => {
-    try {
-      const stats = await buybackService.getBuybackStats();
-      res.json(stats);
-    } catch (error) {
-      console.error("Get buyback stats error:", error);
-      res.status(500).json({ error: "Failed to fetch buyback stats" });
-    }
-  });
-
-  // Get buyback history (public)
-  app.get("/api/buyback/history", async (req, res) => {
-    try {
-      const buybacks = await storage.getAllBuybacks();
-      res.json(buybacks.map(toPublicBuyback));
-    } catch (error) {
-      console.error("Get buyback history error:", error);
-      res.status(500).json({ error: "Failed to fetch buyback history" });
-    }
-  });
-
   // Sync verified charity X handles (admin only)
   // This endpoint updates all charities with their verified X handles
   app.post("/api/admin/charities/sync-handles", async (req, res) => {
@@ -2753,37 +2707,6 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Sync handles error:", error);
       res.status(500).json({ error: "Failed to sync charity handles" });
-    }
-  });
-
-  // Trigger manual buyback (admin only)
-  app.post("/api/admin/buyback/execute", async (req, res) => {
-    const adminSecret = req.headers["x-admin-secret"] as string;
-    if (!isAdminAuthorized(adminSecret)) {
-      return res.status(401).json({ error: "Unauthorized" });
-    }
-
-    try {
-      const { amount } = req.body;
-      const result = await buybackService.executeBuyback(amount);
-      
-      if (result.success) {
-        res.json({
-          success: true,
-          message: `Buyback completed: ${result.solSpent?.toFixed(4)} SOL -> ${result.fyiReceived?.toFixed(2)} FYI`,
-          txSignature: result.txSignature,
-          solSpent: result.solSpent,
-          fyiReceived: result.fyiReceived,
-        });
-      } else {
-        res.status(400).json({
-          success: false,
-          error: result.error,
-        });
-      }
-    } catch (error) {
-      console.error("Execute buyback error:", error);
-      res.status(500).json({ error: "Failed to execute buyback" });
     }
   });
 

@@ -1,6 +1,5 @@
 import { HeroSection, HomeNarrative } from "@/components/hero-section";
 import { TokenLaunchForm } from "@/components/token-launch-form";
-import { FeaturedProject } from "@/components/featured-project";
 import { FeeTransparency } from "@/components/fee-transparency";
 import { LiveImpactStats } from "@/components/live-impact-stats";
 import { TrendingTokens } from "@/components/trending-tokens";
@@ -49,8 +48,6 @@ export default function Home() {
       <TrustTransparency />
       
       <FeaturesSummary />
-      
-      <FeaturedProject />
       
       <section id="launch-form" className="py-12 md:py-16">
         <div className="mx-auto max-w-7xl px-4 md:px-8">

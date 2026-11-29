@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { Heart, ExternalLink, Building2, Shield, TrendingUp, Info, Utensils, Sparkles, Mail, HelpCircle, FileText, Lock } from "lucide-react";
+import { Heart, ExternalLink, Building2, Shield, Info, Utensils, Sparkles, Mail, HelpCircle, FileText, Lock } from "lucide-react";
 import { SiSolana, SiX } from "react-icons/si";
 import { ThemedLogo } from "@/components/themed-logo";
 import { APP_VERSION } from "@shared/version";
@@ -57,14 +57,6 @@ export function Footer() {
               >
                 <Heart className="h-3 w-3" />
                 Charity Directory
-              </Link>
-              <Link
-                href="/buyback"
-                className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-                data-testid="link-footer-buyback"
-              >
-                <TrendingUp className="h-3 w-3" />
-                FYI Buyback Dashboard
               </Link>
               <Link
                 href="/how-it-works"
@@ -153,16 +145,6 @@ export function Footer() {
               >
                 <SiSolana className="h-3 w-3" />
                 Solana Blockchain
-              </a>
-              <a
-                href="https://jup.ag"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-                data-testid="link-footer-jupiter"
-              >
-                Jupiter (Buyback Swaps)
-                <ExternalLink className="h-3 w-3" />
               </a>
             </div>
           </div>

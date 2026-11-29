@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Loader2, Search, CheckCircle2, ExternalLink, Building2, Heart, Twitter, MapPin, Wallet, Mail, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { PublicCharity as Charity } from "@shared/public";
-import { NEW_LAUNCH_MIN_CHARITY_PERCENT } from "@shared/feeSplit";
+import { NEW_LAUNCH_CHARITY_RANGE } from "@shared/feeSplit";
 import { isCharityOnboarded } from "@shared/charities";
 import { isExcludedOrganization } from "@shared/excluded-organizations";
 import { Link } from "wouter";
@@ -402,7 +402,7 @@ function CharityCard({ charity, isSelected, onSelect, disabled }: CharityCardPro
               {charity.email ? (
                 <a 
                   href={`mailto:${charity.email}?subject=${encodeURIComponent("Raise funds through charity coins on GoodBags")}&body=${encodeURIComponent(
-                    `Hi,\n\nI wanted to let you know about GoodBags (goodbags.tech). People launch Solana coins on Bags.fm with a charity's share written into the fee split: at least ${NEW_LAUNCH_MIN_CHARITY_PERCENT}% of each coin's shared trading fees go to the charity, which claims them on-chain.\n\nTo receive your share, you just need a verified X account or a Solana wallet.\n\nLearn more at goodbags.tech`
+                    `Hi,\n\nI wanted to let you know about GoodBags (goodbags.tech). People launch Solana coins on Bags.fm with a charity's share written into the fee split: ${NEW_LAUNCH_CHARITY_RANGE} of each coin's shared trading fees go to the charity, which claims them on-chain.\n\nTo receive your share, you just need a verified X account or a Solana wallet.\n\nLearn more at goodbags.tech`
                   )}`}
                   className="text-primary hover:underline inline-flex items-center gap-1"
                   onClick={(e) => e.stopPropagation()}

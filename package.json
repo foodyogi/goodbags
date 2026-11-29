@@ -1,6 +1,6 @@
 {
   "name": "rest-express",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -17,7 +17,6 @@
     "@google-cloud/storage": "^7.22.0",
     "@hookform/resolvers": "^3.10.0",
     "@jridgewell/trace-mapping": "^0.3.25",
-    "@jup-ag/api": "^6.0.48",
     "@radix-ui/react-accordion": "^1.2.4",
     "@radix-ui/react-alert-dialog": "^1.1.7",
     "@radix-ui/react-aspect-ratio": "^1.1.3",
