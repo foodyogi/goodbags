@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.20
+
+- Admin: a search box at the top of the charity page filters the Awaiting Approval, Pending Verification, Approved, Launch requests, Merged and Excluded lists as you type (debounced, case-insensitive). It matches charity name, id, X handle, website, email and EIN (with or without the dash), and for launch requests also the coin name, ticker and creator wallet. It shows a count such as "12 of 296" and a Clear button, and the search stays when you switch tabs. Tab counts show the filtered numbers.
+
 ## 1.0.19
 
 - Coin preview: under the launch form's Token Image field, a round coin preview (96px, coin-style border) appears as soon as there is an image, pasted or uploaded, with the token name and ticker beside it. A link that doesn't load shows a placeholder and "This image link didn't load, check the URL" instead of a broken image, and "Remove" clears the image. The charity's approval page and the creator's launch request card use the same preview.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { AdminSearchBar } from "@/components/admin-search-bar";
+import { charitySearchFields, filterBySearch, launchRequestSearchFields } from "@/lib/admin-search";
 import { 
   Shield, 
   Building2, 
@@ -85,6 +87,13 @@ export default function AdminCharities() {
   const [editing, setEditing] = useState<EditableCharity | null>(null);
   const [merging, setMerging] = useState<{ charity: Charity; duplicates: DuplicateCharity[] } | null>(null);
   const [mergingApproved, setMergingApproved] = useState<{ charity: PublicCharity; preview: DuplicatesResponse } | null>(null);
+  // Search across every list; it stays put when switching tabs
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timeout = setTimeout(() => setQuery(search), 200);
+    return () => clearTimeout(timeout);
+  }, [search]);
   const { toast } = useToast();
 
   const { data, isLoading, error, refetch } = useQuery<PendingCharitiesResponse>({
@@ -133,6 +142,28 @@ export default function AdminCharities() {
     queryKey: ["/api/charities"],
     enabled: isAuthorized,
   });
+
+  const { data: launchRequestData, isLoading: launchRequestsLoading, refetch: refetchLaunchRequests } = useQuery<{ requests: AdminLaunchRequest[] }>({
+    queryKey: ["/api/admin/launch-requests"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/launch-requests", { headers: { "x-admin-secret": adminSecret } });
+      if (!res.ok) throw new Error("Failed to load launch requests");
+      return res.json();
+    },
+    enabled: isAuthorized,
+  });
+
+  // The lists as filtered by the search
+  const awaitingApproval = filterBySearch(data?.awaitingApproval, charitySearchFields, query);
+  const pendingCharities = filterBySearch(data?.pending, charitySearchFields, query);
+  const approvedList = filterBySearch(approvedCharities, charitySearchFields, query);
+  const mergedList = filterBySearch(data?.merged, (m) => [m.name, m.id, m.mergedInto], query);
+  const excludedList = filterBySearch(data?.excluded, (e) => [e.name, e.id], query);
+  const launchRequestList = filterBySearch(launchRequestData?.requests, launchRequestSearchFields, query);
+  const searchTotal = (data?.awaitingApproval?.length ?? 0) + (data?.pending?.length ?? 0) + (approvedCharities?.length ?? 0)
+    + (data?.merged?.length ?? 0) + (data?.excluded?.length ?? 0) + (launchRequestData?.requests?.length ?? 0);
+  const searchShown = awaitingApproval.length + pendingCharities.length + approvedList.length
+    + mergedList.length + excludedList.length + launchRequestList.length;
 
   const approveMutation = useMutation({
     mutationFn: async ({ charityId, mergeIntoId, keepSeparate }: { charityId: string; mergeIntoId?: string; keepSeparate?: boolean }) => {
@@ -302,19 +333,21 @@ export default function AdminCharities() {
         </p>
       </div>
 
+      <AdminSearchBar value={search} onChange={setSearch} shown={searchShown} total={searchTotal} />
+
       <Tabs defaultValue="awaiting" className="space-y-4">
         <TabsList>
           <TabsTrigger value="awaiting" data-testid="tab-awaiting-approval">
-            Awaiting Approval ({data?.awaitingApproval?.length || 0})
+            Awaiting Approval ({awaitingApproval.length})
           </TabsTrigger>
           <TabsTrigger value="pending" data-testid="tab-pending">
-            Pending Verification ({data?.pending?.length || 0})
+            Pending Verification ({pendingCharities.length})
           </TabsTrigger>
           <TabsTrigger value="approved" data-testid="tab-approved">
-            Approved ({approvedCharities?.length || 0})
+            Approved ({approvedList.length})
           </TabsTrigger>
           <TabsTrigger value="launch-requests" data-testid="tab-launch-requests">
-            Launch requests
+            Launch requests ({launchRequestList.length})
           </TabsTrigger>
           <TabsTrigger value="anomalies" data-testid="tab-anomalies">
             <span className="flex items-center gap-1">
@@ -338,14 +371,14 @@ export default function AdminCharities() {
             <CardContent>
               {isLoading ? (
                 <div className="text-center py-8 text-muted-foreground">Loading...</div>
-              ) : !data?.awaitingApproval?.length ? (
+              ) : !awaitingApproval.length ? (
                 <div className="text-center py-8 text-muted-foreground">
                   No charities awaiting approval
                 </div>
               ) : (
                 <ScrollArea className="h-[400px]">
                   <div className="space-y-4">
-                    {data.awaitingApproval.map((charity) => (
+                    {awaitingApproval.map((charity) => (
                       <CharityCard
                         key={charity.id}
                         charity={charity}
@@ -378,14 +411,14 @@ export default function AdminCharities() {
             <CardContent>
               {isLoading ? (
                 <div className="text-center py-8 text-muted-foreground">Loading...</div>
-              ) : !data?.pending?.length ? (
+              ) : !pendingCharities.length ? (
                 <div className="text-center py-8 text-muted-foreground">
                   No pending applications
                 </div>
               ) : (
                 <ScrollArea className="h-[400px]">
                   <div className="space-y-4">
-                    {data.pending.map((charity) => (
+                    {pendingCharities.map((charity) => (
                       <CharityCard
                         key={charity.id}
                         charity={charity}
@@ -414,12 +447,12 @@ export default function AdminCharities() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              {!approvedCharities?.length ? (
+              {!approvedList.length ? (
                 <div className="text-center py-8 text-muted-foreground">No approved charities</div>
               ) : (
                 <ScrollArea className="h-[400px]">
                   <div className="space-y-2">
-                    {approvedCharities.map((charity) => (
+                    {approvedList.map((charity) => (
                       <div key={charity.id} className="flex items-center justify-between gap-4 rounded-lg border p-3" data-testid={`approved-charity-${charity.id}`}>
                         <div className="min-w-0 space-y-1">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -445,11 +478,11 @@ export default function AdminCharities() {
                   </div>
                 </ScrollArea>
               )}
-              {!!data?.merged?.length && (
+              {!!mergedList.length && (
                 <details className="mt-4 text-sm" data-testid="list-merged">
-                  <summary className="cursor-pointer text-muted-foreground">Merged ({data.merged.length})</summary>
+                  <summary className="cursor-pointer text-muted-foreground">Merged ({mergedList.length})</summary>
                   <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-                    {data.merged.map((m) => (
+                    {mergedList.map((m) => (
                       <li key={m.id}>
                         {m.name} <code>{m.id}</code> merged into <code>{m.mergedInto ?? "unknown"}</code>
                       </li>
@@ -457,14 +490,14 @@ export default function AdminCharities() {
                   </ul>
                 </details>
               )}
-              {!!data?.excluded?.length && (
+              {!!excludedList.length && (
                 <details className="mt-2 text-sm" data-testid="list-excluded">
-                  <summary className="cursor-pointer text-muted-foreground">Excluded ({data.excluded.length})</summary>
+                  <summary className="cursor-pointer text-muted-foreground">Excluded ({excludedList.length})</summary>
                   <p className="mt-2 text-xs text-muted-foreground">
                     Political advocacy organizations are not listed. These records are hidden, not deleted; their tokens are unchanged.
                   </p>
                   <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-                    {data.excluded.map((e) => (
+                    {excludedList.map((e) => (
                       <li key={e.id}>
                         {e.name} <code>{e.id}</code>
                         {e.tokens.length > 0 && <> ({e.tokens.length} token(s): {e.tokens.map((t) => t.mintAddress).join(", ")})</>}
@@ -478,7 +511,12 @@ export default function AdminCharities() {
         </TabsContent>
 
         <TabsContent value="launch-requests">
-          <LaunchRequestsTab adminSecret={adminSecret} />
+          <LaunchRequestsTab
+            adminSecret={adminSecret}
+            requests={launchRequestList}
+            isLoading={launchRequestsLoading}
+            onChanged={() => refetchLaunchRequests()}
+          />
         </TabsContent>
 
         <TabsContent value="anomalies">
@@ -724,16 +762,12 @@ interface AdminLaunchRequest {
 
 // Permission requests before launch (server/launch-requests.ts). A pending request the charity was
 // never emailed (no address on file, or the send failed) can be sent to a contact the admin found.
-function LaunchRequestsTab({ adminSecret }: { adminSecret: string }) {
-  const { data, isLoading, refetch } = useQuery<{ requests: AdminLaunchRequest[] }>({
-    queryKey: ["/api/admin/launch-requests"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/launch-requests", { headers: { "x-admin-secret": adminSecret } });
-      if (!res.ok) throw new Error("Failed to load launch requests");
-      return res.json();
-    },
-  });
-
+function LaunchRequestsTab({ adminSecret, requests, isLoading, onChanged }: {
+  adminSecret: string;
+  requests: AdminLaunchRequest[];
+  isLoading: boolean;
+  onChanged: () => void;
+}) {
   return (
     <Card>
       <CardHeader>
@@ -749,13 +783,13 @@ function LaunchRequestsTab({ adminSecret }: { adminSecret: string }) {
       <CardContent>
         {isLoading ? (
           <div className="text-center py-8 text-muted-foreground">Loading...</div>
-        ) : !data?.requests?.length ? (
+        ) : !requests.length ? (
           <div className="text-center py-8 text-muted-foreground">No launch requests</div>
         ) : (
           <ScrollArea className="h-[480px]">
             <div className="space-y-3 pr-4">
-              {data.requests.map((r) => (
-                <LaunchRequestRow key={r.id} request={r} adminSecret={adminSecret} onSent={() => refetch()} />
+              {requests.map((r) => (
+                <LaunchRequestRow key={r.id} request={r} adminSecret={adminSecret} onSent={onChanged} />
               ))}
             </div>
           </ScrollArea>
