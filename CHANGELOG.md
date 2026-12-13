@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.23
+
+- Dependency security cleanup (no app code changed). `npm audit`: critical 2 → 0, high 30 → 18, moderate 52 → 49, low 3 → 3.
+- In-range updates: express 4.22.1 → 4.22.3 (brings proxy-addr 2.0.8, body-parser 1.20.9, path-to-regexp 0.1.13, qs 6.16.3), resend 6.9.1 → 6.9.4 (drops mailparser, nodemailer and linkify-it for postal-mime), vite 7.3.1 → 7.3.8, postcss 8.5.6 → 8.5.35. Transitive updates within their ranges: cross-spawn 7.1.2, lodash 4.18.1, nanoid 5.1.16 and 3.3.20, picomatch 2.3.2 and 4.0.7, rollup 4.70.2, browserslist 4.29.6, source-map-js 1.3.0.
+- New override `"glob@^10": { "minimatch": { ".": "^9.0.9", "brace-expansion": "^2.1.8" } }`, which only reaches the copies under google-auth-library (gaxios → rimraf → glob@10).
+- Not changed: anything in the Solana, Bags SDK and wallet-adapter dependency trees (including their crypto, encoding and transport libraries), the app's own axios (a patched axios would move the follow-redirects copy the Bags SDK's pinned axios shares), drizzle-orm and zod (major upgrades). No change to fees, the charity share, the launch flow, the permission gate, Test Mode or X login.
+
 ## 1.0.22
 
 - The "Test launch (no wallet, no transaction, nothing on-chain)" toggle is now the first thing in the launch form, above Token Name (same state, data-testids and behaviour; the old toggle near the launch button is gone). While Test Mode is on, a compact banner, "Test Mode: nothing will be launched and no SOL will be spent.", sits at the top of the form and stays in view as you scroll it. No change to fees, the launch or permission-request flows, or what a test launch does.
