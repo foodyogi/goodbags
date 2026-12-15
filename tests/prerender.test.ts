@@ -40,8 +40,15 @@ test("a public page gets its prerendered HTML, with or without a trailing slash 
   assert.match(await get("/faq?x=1"), /<h1>page \/faq<\/h1>/);
 });
 
+test("HEAD describes the same file as GET", async () => {
+  const at = (m: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/faq`, { method: m });
+  const [g, h] = [await at("GET"), await at("HEAD")];
+  assert.equal(h.headers.get("content-length"), g.headers.get("content-length"));
+  assert.equal(h.headers.get("etag"), g.headers.get("etag"));
+});
+
 test("other routes, and public pages without a prerendered file, get the SPA shell", async () => {
-  for (const p of ["/dashboard", "/tokens/abc", "/terms", "/admin/charities", "/../../etc/passwd"]) {
+  for (const p of ["/dashboard", "/tokens/abc", "/terms", "/admin/charities", "/faq//", "/../../etc/passwd"]) {
     assert.match(await get(p), /<title>shell<\/title>/, p);
   }
 });
@@ -72,6 +79,7 @@ test("normalizePath", () => {
   assert.equal(normalizePath("/faq/"), "/faq");
   assert.equal(normalizePath("/faq?a=1#b"), "/faq");
   assert.equal(normalizePath(""), "/");
+  assert.equal(normalizePath("/faq//"), "/faq/", "only one trailing slash, like the client router");
 });
 
 test("llms.txt is plain text that names every public page", () => {
@@ -82,9 +90,9 @@ test("llms.txt is plain text that names every public page", () => {
 
 test("rewriteAssets points dev asset paths at the hashed build files", () => {
   const files = ["logo_white-yS-HLCst.png", "logo_white_big-AAAAAAAA.png", "clip-C_t_CZoF.mp4"];
-  const html = '<img src="/@fs/home/x/attached_assets/logo_white.png"><video src="/src/assets/clip.mp4"></video><img src="/@fs/a/missing.png">';
+  const html = '<img src="/@fs/home/goodbags(1)/attached_assets/logo_white.png"><video src="/src/assets/clip.mp4"></video><div style="background:url(/src/assets/clip.mp4)"></div><img src="/@fs/a/missing.png">';
   const missing: string[] = [];
   const out = rewriteAssets(html, files, (m) => missing.push(m));
-  assert.equal(out, '<img src="/assets/logo_white-yS-HLCst.png"><video src="/assets/clip-C_t_CZoF.mp4"></video><img src="/@fs/a/missing.png">');
+  assert.equal(out, '<img src="/assets/logo_white-yS-HLCst.png"><video src="/assets/clip-C_t_CZoF.mp4"></video><div style="background:url(/assets/clip-C_t_CZoF.mp4)"></div><img src="/@fs/a/missing.png">');
   assert.equal(missing.length, 1);
 });

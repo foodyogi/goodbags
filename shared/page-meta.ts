@@ -49,10 +49,10 @@ export const PAGE_META: Record<string, PageMeta> = {
   },
 };
 
-/** "/faq/" and "/faq" are the same page. */
+/** "/faq/" and "/faq" are the same page (one trailing slash, as the client router accepts). */
 export function normalizePath(p: string): string {
   const clean = p.split(/[?#]/)[0] || "/";
-  return clean.length > 1 ? clean.replace(/\/+$/, "") : "/";
+  return clean.length > 1 ? clean.replace(/\/$/, "") : "/";
 }
 
 /** File name of a page's static HTML inside dist/prerender ("/" -> "index.html"). */

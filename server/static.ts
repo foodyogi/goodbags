@@ -48,7 +48,7 @@ export function serveStatic(app: Express, distPath = path.resolve(__dirname, "pu
     }
     // A public page gets its prerendered HTML (real text, its own title); everything else the SPA shell
     const route = normalizePath(req.originalUrl);
-    if (req.method === "GET" && Object.hasOwn(PAGE_META, route)) {
+    if ((req.method === "GET" || req.method === "HEAD") && Object.hasOwn(PAGE_META, route)) {
       const prerendered = path.join(prerenderDir, prerenderFileName(route));
       if (fs.existsSync(prerendered)) return res.sendFile(prerendered);
     }

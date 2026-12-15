@@ -40,7 +40,9 @@ export function injectPage(template: string, route: string, meta: PageMeta, body
  * the client build wrote to dist/public/assets ("name-HASH.ext"); leave it if there is none.
  */
 export function rewriteAssets(html: string, assetFiles: string[], warn: (msg: string) => void = () => {}): string {
-  return html.replace(/\/(?:@fs\/[^"'()\s,?#]+|src\/[^"'()\s,?#]+)/g, (src) => {
+  // Up to the file extension, so a folder name with "(" or ")" still matches, and CSS url(...) still ends at ")"
+  const devAsset = /\/(?:@fs|src)\/[^"'\s?#]*?\.(?:png|jpe?g|webp|gif|svg|avif|ico|mp4|webm|woff2?)(?=["'\s?#)]|$)/gi;
+  return html.replace(devAsset, (src) => {
     const ext = path.extname(src);
     const stem = path.basename(src, ext);
     const built = assetFiles.find((f) => f.startsWith(`${stem}-`) && f.endsWith(ext) && f.length === stem.length + ext.length + 9);
@@ -74,7 +76,16 @@ export async function prerenderPages(root = process.cwd()): Promise<number> {
         if (!meta) throw new Error("no entry in shared/page-meta.ts");
         const body = rewriteAssets(render(route) as string, assetFiles, (m) => console.warn(`[prerender] ${route}: ${m}`));
         if (!/<h1[\s>]/.test(body)) throw new Error("rendered no <h1>");
-        fs.writeFileSync(path.join(outDir, prerenderFileName(route)), injectPage(template, route, meta, body));
+        // Write then rename, so a failed write never leaves a partial page for the server to send
+        const file = path.join(outDir, prerenderFileName(route));
+        const tmp = `${file}.tmp`;
+        try {
+          fs.writeFileSync(tmp, injectPage(template, route, meta, body));
+          fs.renameSync(tmp, file);
+        } catch (e) {
+          fs.rmSync(tmp, { force: true });
+          throw e;
+        }
         ok++;
       } catch (e) {
         console.warn(`[prerender] skipped ${route}: ${e instanceof Error ? e.message : e}`);

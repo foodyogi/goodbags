@@ -6,6 +6,7 @@
 - Each of those pages has its own title, description, canonical link and Open Graph/Twitter title and description (`shared/page-meta.ts`), in the static HTML and in the browser tab.
 - New `/llms.txt` with a short summary of GoodBags, the fee split and the public pages. It used to return the app's HTML.
 - The homepage and the X login error banner no longer read `window` during the first render, so they can render at build time. No visible change.
+- The charity directory shows its "onboarded · listed" counts only once the list has loaded, so the static page never claims "0 onboarded".
 - No change to fees, launches, Test Mode, the API or the database.
 
 ## 1.0.22
