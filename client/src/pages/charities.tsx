@@ -278,13 +278,16 @@ export default function CharitiesPage() {
           <div className="flex justify-center mb-6">
             <ThemedLogo className="h-28 w-28 md:h-40 md:w-40 rounded-2xl object-contain" />
           </div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-green-500/20 bg-green-500/10 px-4 py-1.5 mb-4" data-testid="badge-verified-charities">
-            <Shield className="h-4 w-4 text-green-600 dark:text-green-400" />
-            <span className="text-sm font-medium text-green-600 dark:text-green-400">
-              {onboardedCount} onboarded · {listedCount} listed
-              {countryCount > 0 && ` · ${countryCount} countries`}
-            </span>
-          </div>
+          {/* Counts only once the list has loaded, so the build-time page never shows "0 onboarded" */}
+          {charities && (
+            <div className="inline-flex items-center gap-2 rounded-full border border-green-500/20 bg-green-500/10 px-4 py-1.5 mb-4" data-testid="badge-verified-charities">
+              <Shield className="h-4 w-4 text-green-600 dark:text-green-400" />
+              <span className="text-sm font-medium text-green-600 dark:text-green-400">
+                {onboardedCount} onboarded · {listedCount} listed
+                {countryCount > 0 && ` · ${countryCount} countries`}
+              </span>
+            </div>
+          )}
           <h1 className="text-3xl md:text-4xl font-bold mb-4" data-testid="heading-charities">
             Charity directory
           </h1>

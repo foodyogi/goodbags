@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.23
+
+- Crawlers and AI answer engines that don't run JavaScript now see real pages. Before, every URL returned the same empty app shell (0 words, no H1, one shared title). The build now renders Home, How It Works, Features, FAQ, Charities, Food Yoga International, Terms, Privacy and Help to static HTML (`script/prerender.ts`, `client/src/entry-server.tsx`) into `dist/prerender/`, and the server sends that file for its route (`/faq` and `/faq/`). Every other route, including the admin, token and wallet pages, still gets the plain SPA shell. A page that fails to render only logs a warning and keeps the shell, so the build never fails because of it.
+- Each of those pages has its own title, description, canonical link and Open Graph/Twitter title and description (`shared/page-meta.ts`), in the static HTML and in the browser tab.
+- New `/llms.txt` with a short summary of GoodBags, the fee split and the public pages. It used to return the app's HTML.
+- The homepage and the X login error banner no longer read `window` during the first render, so they can render at build time. No visible change.
+- The charity directory shows its "onboarded · listed" counts only once the list has loaded, so the static page never claims "0 onboarded".
+- No change to fees, launches, Test Mode, the API or the database.
+
 ## 1.0.22
 
 - The "Test launch (no wallet, no transaction, nothing on-chain)" toggle is now the first thing in the launch form, above Token Name (same state, data-testids and behaviour; the old toggle near the launch button is gone). While Test Mode is on, a compact banner, "Test Mode: nothing will be launched and no SOL will be spent.", sits at the top of the form and stays in view as you scroll it. No change to fees, the launch or permission-request flows, or what a test launch does.

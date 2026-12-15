@@ -1,0 +1,30 @@
+# GoodBags
+
+> Charity fundraising, built into the token. GoodBags launches Solana coins on Bags.fm with a charity's share written into the fee split. 60% to 75% of a new coin's shared trading fees go to a registered nonprofit, claimed on-chain and checkable by anyone on Solscan.
+
+## How it works
+
+1. Pick an onboarded charity and launch your coin.
+2. The fee split is written on-chain at launch: the charity and you as the creator.
+3. The charity claims its share on Bags.fm, and every claim is public on Solscan.
+
+Bags.fm gives the wallet that pays for a coin's fee config (the creator on GoodBags) 25% of the coin's shared fees. The GoodBags split covers the other 75%: the charity gets 60% (creator donates 0% of their share) to 75% (creator donates 100%).
+
+A charity that has not onboarded must approve a coin before it can launch. US nonprofits onboard with their EIN, checked through Every.org.
+
+## Pages
+
+- [Home](https://goodbags.tech/): launch a charity coin
+- [How It Works](https://goodbags.tech/how-it-works): the launch steps and the fee split
+- [Features](https://goodbags.tech/features): everything GoodBags offers
+- [FAQ](https://goodbags.tech/faq): launching, fee splits and how charities are paid
+- [Charity directory](https://goodbags.tech/charities): charities you can launch a coin for
+- [Food Yoga International](https://goodbags.tech/food-yoga-international): founding charity partner (formerly Food For Life Global)
+- [Help](https://goodbags.tech/help): guides and support
+- [Terms](https://goodbags.tech/terms) and [Privacy](https://goodbags.tech/privacy)
+
+## Links
+
+- X: https://x.com/goodbagstech
+- Trading: https://bags.fm
+- Sitemap: https://goodbags.tech/sitemap.xml
