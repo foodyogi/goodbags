@@ -7,6 +7,19 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { SolanaProvider } from "@/lib/solana";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
+import { PAGE_META, DEFAULT_TITLE, normalizePath } from "@shared/page-meta";
+
+// Each public page's own title (shared/page-meta.ts, same as its prerendered HTML); others keep the default
+function PageTitle() {
+  const [location] = useLocation();
+
+  useEffect(() => {
+    const meta = PAGE_META[normalizePath(location)];
+    document.title = meta ? meta.title : DEFAULT_TITLE;
+  }, [location]);
+
+  return null;
+}
 
 function ScrollToTop() {
   const [location] = useLocation();
@@ -102,6 +115,7 @@ function App() {
       <TooltipProvider>
         <SolanaProvider>
           <ScrollToTop />
+          <PageTitle />
           <div className="flex min-h-screen flex-col overflow-x-hidden">
             <Header />
             <main className="flex-1">

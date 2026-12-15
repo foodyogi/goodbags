@@ -1,6 +1,7 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import { PAGE_META, normalizePath, prerenderFileName } from "@shared/page-meta";
 
 export const ADMIN_PATH = /^\/admin(\/|\?|$)/;
 const NOINDEX_META = '<meta name="robots" content="noindex, nofollow" />';
@@ -21,11 +22,16 @@ export function serveStatic(app: Express, distPath = path.resolve(__dirname, "pu
     immutable: true,
   }));
 
-  // Serve other static files with short cache time
+  // Serve other static files with short cache time. index: false so "/" reaches the
+  // catch-all below and gets the prerendered homepage.
   app.use(express.static(distPath, {
     maxAge: '1m', // Cache for only 1 minute
     etag: true,
+    index: false,
   }));
+
+  // Public pages rendered at build time (script/prerender.ts), next to dist/public
+  const prerenderDir = path.resolve(distPath, "..", "prerender");
 
   // fall through to index.html if the file doesn't exist
   // Always serve fresh HTML with no-cache to ensure latest app version
@@ -39,6 +45,12 @@ export function serveStatic(app: Express, distPath = path.resolve(__dirname, "pu
     if (ADMIN_PATH.test(req.originalUrl)) {
       const html = fs.readFileSync(path.resolve(distPath, "index.html"), "utf8");
       return res.type("html").send(html.replace("</head>", `${NOINDEX_META}</head>`));
+    }
+    // A public page gets its prerendered HTML (real text, its own title); everything else the SPA shell
+    const route = normalizePath(req.originalUrl);
+    if (req.method === "GET" && Object.hasOwn(PAGE_META, route)) {
+      const prerendered = path.join(prerenderDir, prerenderFileName(route));
+      if (fs.existsSync(prerendered)) return res.sendFile(prerendered);
     }
     res.sendFile(path.resolve(distPath, "index.html"));
   });

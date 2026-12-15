@@ -32,7 +32,7 @@ export function authErrorMessage(code: string): string {
  * the parameter from the URL right away so it isn't sent as the next login's return address.
  */
 export function AuthErrorBanner() {
-  const [code] = useState(() => new URLSearchParams(window.location.search).get("error"));
+  const [code] = useState(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("error")));
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {

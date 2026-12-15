@@ -14,7 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type LaunchedToken } from "@shared/schema";
 
 export default function Home() {
-  const [hadAuthError] = useState(() => new URLSearchParams(window.location.search).has("error"));
+  const [hadAuthError] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("error"));
   const { data: tokens } = useQuery<LaunchedToken[]>({
     queryKey: ["/api/tokens"],
   });
